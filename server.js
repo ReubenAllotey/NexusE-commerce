@@ -7425,6 +7425,11 @@ async function handleInitialize(req, res) {
     try {
       leaseResult = await acquireShippingPaymentInitializationLease(paymentRow.id, shippingInitializationLeaseId);
     } catch (error) {
+      console.error("Shipping payment initialization lease failed:", {
+        code: error?.code ?? null,
+        status: error?.status ?? null,
+        message: String(error?.message || "Unknown lease error").slice(0, 240),
+      });
       sendJson(res, 503, { ok: false, code: "shipping_initialization_unavailable", message: "Shipping payment initialization is temporarily unavailable." });
       return;
     }
