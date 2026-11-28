@@ -18,7 +18,10 @@ async function requestJson(url, options = {}) {
   const body = await readJson(response);
 
   if (!response.ok || body?.ok === false || body?.status === false) {
-    const error = new Error(body?.error || body?.message || "Paystack request failed.");
+    const fallbackMessage = response.status >= 500
+      ? "The payment service is temporarily unavailable. Please try again shortly."
+      : "Unable to prepare this payment. Please review the payment details and try again.";
+    const error = new Error(body?.error || body?.message || fallbackMessage);
     error.status = response.status;
     error.code = body?.errorCode || body?.code || "";
     error.paymentVerified = body?.paymentVerified === true;
