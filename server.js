@@ -885,6 +885,7 @@ const supabaseAdmin =
     : null;
 const supabasePrivate = supabaseAdmin ? supabaseAdmin.schema("private") : null;
 const PAYSTACK_PENDING_STATUSES = new Set(["pending", "processing", "ongoing", "pay_offline"]);
+const PAYSTACK_MINIMUM_GHS = 0.10;
 let guestOrderDetailsSupported;
 let profilePasswordRequirementSupported;
 
@@ -2833,6 +2834,38 @@ async function releaseShippingPaymentInitialization(paymentId, leaseId, markFail
   return data ?? null;
 }
 
+function getPaystackProviderMessage(payload) {
+  return clean(payload?.message || payload?.data?.message || "").slice(0, 240);
+}
+
+function isPaystackTransactionNotFound(response, payload) {
+  const message = getPaystackProviderMessage(payload).toLowerCase();
+  return response?.status === 404
+    || /(?:transaction|reference)[^\n]{0,40}(?:not found|does not exist|unknown)/i.test(message);
+}
+
+function logSanitizedPaystackDiagnostic(event, { response, payload, error, amount } = {}) {
+  console.error(event, {
+    status: response?.status ?? null,
+    providerStatus: clean(payload?.data?.status || "").slice(0, 40) || null,
+    providerMessage: getPaystackProviderMessage(payload) || null,
+    amountMinor: Number.isFinite(Number(amount)) ? Math.round(Number(amount) * 100) : null,
+    errorName: error?.name || null,
+  });
+}
+
+function buildShippingPaymentMinimumMessage(amount) {
+  return `Paystack requires a minimum shipping payment of GHS ${PAYSTACK_MINIMUM_GHS.toFixed(2)}. The current shipping balance is GHS ${Number(amount || 0).toFixed(2)}.`;
+}
+
+export function classifyPaystackTransactionNotFound(response, payload) {
+  return isPaystackTransactionNotFound(response, payload);
+}
+
+export function getShippingPaymentMinimum() {
+  return PAYSTACK_MINIMUM_GHS;
+}
+
 async function inspectShippingPaymentProviderState(paymentRow) {
   const reference = clean(paymentRow?.provider_reference);
   if (!reference) return { state: "unknown" };
@@ -2844,19 +2877,43 @@ async function inspectShippingPaymentProviderState(paymentRow) {
         Authorization: `Bearer ${paystackSecret}`,
         Accept: "application/json",
       },
+      signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (error) {
+    logSanitizedPaystackDiagnostic("Shipping payment provider verification failed", {
+      error,
+      amount: paymentRow?.amount,
+    });
     return { state: "unknown" };
   }
 
   let payload;
   try {
     payload = await response.json();
-  } catch {
+  } catch (error) {
+    logSanitizedPaystackDiagnostic("Shipping payment provider verification returned invalid JSON", {
+      response,
+      error,
+      amount: paymentRow?.amount,
+    });
     return { state: "unknown" };
   }
 
+  if (isPaystackTransactionNotFound(response, payload)) {
+    logSanitizedPaystackDiagnostic("Shipping payment provider reference was not found", {
+      response,
+      payload,
+      amount: paymentRow?.amount,
+    });
+    return { state: "not_found" };
+  }
+
   if (!response.ok || payload?.status === false || !payload?.data) {
+    logSanitizedPaystackDiagnostic("Shipping payment provider verification was unavailable", {
+      response,
+      payload,
+      amount: paymentRow?.amount,
+    });
     return { state: "unknown" };
   }
 
@@ -2871,6 +2928,13 @@ async function inspectShippingPaymentProviderState(paymentRow) {
     reference,
     "shipping",
   );
+  if (!validation.ok) {
+    logSanitizedPaystackDiagnostic("Shipping payment provider verification failed validation", {
+      response,
+      payload,
+      amount: paymentRow?.amount,
+    });
+  }
   return validation.ok
     ? { state: "successful", payload: payload.data }
     : { state: "invalid", message: validation.message };
@@ -7390,6 +7454,35 @@ async function handleInitialize(req, res) {
     return;
   }
 
+  const belowPaystackMinimum = isShippingPayment && amount < PAYSTACK_MINIMUM_GHS;
+
+  if (belowPaystackMinimum) {
+    let existingOpenPayment;
+    try {
+      existingOpenPayment = await findOpenPayment(orderRow.id, amount, "shipping");
+    } catch (error) {
+      console.error("Shipping payment minimum preflight failed", {
+        code: error?.code ?? null,
+        status: error?.status ?? null,
+        message: String(error?.message || "Unknown payment lookup error").slice(0, 240),
+      });
+      sendJson(res, 503, {
+        ok: false,
+        code: "shipping_initialization_unavailable",
+        message: "Shipping payment initialization is temporarily unavailable.",
+      });
+      return;
+    }
+    if (!existingOpenPayment) {
+      sendJson(res, 422, {
+        ok: false,
+        code: "shipping_payment_amount_below_minimum",
+        message: buildShippingPaymentMinimumMessage(amount),
+      });
+      return;
+    }
+  }
+
   const requestedProviderReference = buildPaymentReference(
     isShippingPayment ? `${orderRow.order_number}-shipping` : orderRow.order_number,
   );
@@ -7485,14 +7578,21 @@ async function handleInitialize(req, res) {
         sendJson(res, 409, { ok: false, code: "shipping_payment_settled", message: "This shipping payment was already completed. Please refresh the order." });
         return;
       }
-      if (["failed", "cancelled", "abandoned"].includes(providerState.state)) {
+      if (["failed", "cancelled", "abandoned"].includes(providerState.state)
+        || (providerState.state === "not_found" && belowPaystackMinimum)) {
         try {
           await releaseShippingPaymentInitialization(paymentRow.id, shippingInitializationLeaseId, true);
         } catch {
           sendJson(res, 409, { ok: false, code: "shipping_initialization_unresolved", message: "The previous shipping payment attempt could not be safely closed. Please contact support." });
           return;
         }
-        sendJson(res, 409, { ok: false, code: "shipping_attempt_expired", message: "The previous shipping payment attempt did not complete. Please try again." });
+        sendJson(res, belowPaystackMinimum ? 422 : 409, {
+          ok: false,
+          code: belowPaystackMinimum ? "shipping_payment_amount_below_minimum" : "shipping_attempt_expired",
+          message: belowPaystackMinimum
+            ? buildShippingPaymentMinimumMessage(amount)
+            : "The previous shipping payment attempt did not complete. Please try again.",
+        });
         return;
       }
       if (providerState.state !== "unknown") {
@@ -7505,6 +7605,30 @@ async function handleInitialize(req, res) {
       sendJson(res, 409, { ok: false, code: "shipping_initialization_unresolved", message: "The previous shipping payment attempt has an unresolved Paystack state. Please contact support before retrying." });
       return;
     }
+  }
+
+  if (belowPaystackMinimum) {
+    try {
+      await releaseShippingPaymentInitialization(paymentRow.id, shippingInitializationLeaseId, true);
+    } catch (error) {
+      console.error("Shipping payment minimum cleanup failed", {
+        code: error?.code ?? null,
+        status: error?.status ?? null,
+        message: String(error?.message || "Unknown cleanup error").slice(0, 240),
+      });
+      sendJson(res, 409, {
+        ok: false,
+        code: "shipping_initialization_unresolved",
+        message: "The shipping payment could not be safely closed. Please contact support before retrying.",
+      });
+      return;
+    }
+    sendJson(res, 422, {
+      ok: false,
+      code: "shipping_payment_amount_below_minimum",
+      message: buildShippingPaymentMinimumMessage(amount),
+    });
+    return;
   }
 
   if (!paymentRow) {
@@ -7551,6 +7675,10 @@ async function handleInitialize(req, res) {
     });
   } catch (error) {
     if (isShippingPayment) {
+      logSanitizedPaystackDiagnostic("Shipping payment initialization request failed", {
+        error,
+        amount,
+      });
       sendJson(res, 409, {
         ok: false,
         code: "shipping_initialization_unresolved",
@@ -7564,8 +7692,13 @@ async function handleInitialize(req, res) {
   let upstreamData;
   try {
     upstreamData = await upstreamResponse.json();
-  } catch {
+  } catch (error) {
     if (isShippingPayment) {
+      logSanitizedPaystackDiagnostic("Shipping payment initialization returned invalid JSON", {
+        response: upstreamResponse,
+        error,
+        amount,
+      });
       sendJson(res, 409, { ok: false, code: "shipping_initialization_unresolved", message: "Paystack's response could not be confirmed. Please retry later or contact support." });
       return;
     }
@@ -7575,6 +7708,11 @@ async function handleInitialize(req, res) {
   const providerRejected = upstreamData?.status === false && upstreamResponse.status < 500;
   if (!upstreamResponse.ok || upstreamData?.status === false) {
     if (isShippingPayment) {
+      logSanitizedPaystackDiagnostic("Shipping payment initialization provider response", {
+        response: upstreamResponse,
+        payload: upstreamData,
+        amount,
+      });
       if (!providerRejected) {
         sendJson(res, 409, { ok: false, code: "shipping_initialization_unresolved", message: "Paystack's initialization result could not be confirmed. Please retry later or contact support." });
         return;
