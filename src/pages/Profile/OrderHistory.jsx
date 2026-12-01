@@ -65,6 +65,14 @@ function getHistoryStatus(order) {
   return getOrderStatusLabel(order?.status);
 }
 
+function getOrderStatusClass(status) {
+  const normalized = String(status ?? "").toLowerCase().replace(/[-\s]+/g, "_");
+  if (["delivered", "completed"].includes(normalized)) return "is-delivered";
+  if (["cancelled", "canceled", "failed"].includes(normalized)) return "is-error";
+  if (["pending", "pending_payment"].includes(normalized)) return "is-pending";
+  return "is-transit";
+}
+
 function OrderHistory({ orders = [], authUser = null }) {
   const sessionUser = authUser ?? loadSessionUser();
   const [selectedFilter, setSelectedFilter] = useState("all");
@@ -372,9 +380,7 @@ function OrderHistory({ orders = [], authUser = null }) {
                     </div>
 
                     <span
-                      className={`orders-card__status ${
-                        delivered ? "is-delivered" : "is-transit"
-                      }`}
+                      className={`orders-card__status ${getOrderStatusClass(getHistoryStatus(order))}`}
                     >
                       {getHistoryStatus(order)}
                     </span>

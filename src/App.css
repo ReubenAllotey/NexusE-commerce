@@ -9815,7 +9815,7 @@ body[data-theme="dark"] .location-picker__selected {
 
 .profile-order-filters {
   display: grid;
-  grid-template-columns: minmax(14rem, 2fr) repeat(5, minmax(8rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 0 0 16px;
   padding: 14px;
@@ -9841,7 +9841,9 @@ body[data-theme="dark"] .location-picker__selected {
 .profile-order-filters input,
 .profile-order-filters select {
   width: 100%;
-  min-height: 40px;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
   padding: 0 10px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
@@ -9858,7 +9860,11 @@ body[data-theme="dark"] .location-picker__selected {
 }
 
 .profile-order-filters__search {
-  grid-column: span 2;
+  grid-column: auto;
+}
+
+.profile-order-filters--history .profile-order-filters__search {
+  grid-column: 1 / -1;
 }
 
 .orders-card__compact-summary {
@@ -10041,6 +10047,28 @@ body[data-theme="dark"] .profile-page .orders-card__shipment-line small,
 body[data-theme="dark"] .profile-page .orders-card__arrival,
 body[data-theme="dark"] .profile-page .profile-pagination span {
   color: #94a3b8;
+}
+
+.profile-page .orders-card__status.is-transit {
+  background: var(--profile-primary-soft);
+  color: var(--profile-primary-hover);
+}
+
+.profile-page .orders-card__status.is-pending,
+.profile-page .payment-table__status.is-pending {
+  background: #fef3c7;
+  color: #a16207;
+}
+
+.profile-page .orders-card__status.is-error,
+.profile-page .payment-table__status.is-failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.profile-page .payment-table__status.is-processing {
+  background: var(--profile-primary-soft);
+  color: var(--profile-primary-hover);
 }
 
 .admin-shipment-adjustment-preview {
@@ -38969,7 +38997,6 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
 /* Keep customer-only accents blue while retaining semantic success/error colors. */
 .profile-page .dashboard-panel__header a,
 .profile-page .dashboard-panel__header span,
-.profile-page .dashboard-notification-link,
 .profile-page .dashboard-action,
 .profile-page .dashboard-progress__step.active,
 .profile-page .shipment-card__header > span,
@@ -38992,7 +39019,29 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
 .profile-page .dashboard-action,
 .profile-page .shipment-card__link {
   background: var(--profile-primary);
-  color: #ffffff;
+  color: #ffffff !important;
+}
+
+.profile-page .dashboard-notification-link:hover,
+.profile-page .dashboard-action:hover,
+.profile-page .shipment-card__link:hover {
+  background: var(--profile-primary-hover);
+  color: #ffffff !important;
+}
+
+.profile-page .dashboard-notification-link:focus-visible,
+.profile-page .dashboard-action:focus-visible,
+.profile-page .shipment-card__link:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.28);
+  outline-offset: 2px;
+  color: #ffffff !important;
+}
+
+.profile-page .dashboard-notification-link:active,
+.profile-page .dashboard-action:active,
+.profile-page .shipment-card__link:active {
+  background: #1e40af;
+  color: #ffffff !important;
 }
 
 .profile-page .dashboard-progress__fill,

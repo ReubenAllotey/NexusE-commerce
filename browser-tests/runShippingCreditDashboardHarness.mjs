@@ -6,7 +6,10 @@ const baseUrl = process.env.SHIPPING_CREDIT_HARNESS_URL || "http://127.0.0.1:417
 const cdpPort = process.env.SHIPPING_CREDIT_HARNESS_CDP_PORT || "9238";
 const viewport = process.env.SHIPPING_CREDIT_HARNESS_VIEWPORT || "desktop";
 const caseName = process.env.SHIPPING_CREDIT_HARNESS_CASE || "credit-dashboard";
+const theme = process.env.SHIPPING_CREDIT_HARNESS_THEME || "light";
 const sizes = { desktop: [1440, 900], tablet: [768, 1024], mobile: [390, 844] };
+const requestedWidth = Number(process.env.SHIPPING_CREDIT_HARNESS_WIDTH);
+const requestedHeight = Number(process.env.SHIPPING_CREDIT_HARNESS_HEIGHT);
 let nextId = 1;
 
 function call(socket, method, params = {}) {
@@ -39,7 +42,9 @@ for (let attempt = 0; attempt < 50 && !targetInfo; attempt += 1) {
 if (!targetInfo) throw new Error(`Unable to find browser target ${target.targetId}`);
 const socket = new WebSocket(targetInfo.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-const [width, height] = sizes[viewport] || sizes.desktop;
+const [defaultWidth, defaultHeight] = sizes[viewport] || sizes.desktop;
+const width = Number.isFinite(requestedWidth) && requestedWidth > 0 ? requestedWidth : defaultWidth;
+const height = Number.isFinite(requestedHeight) && requestedHeight > 0 ? requestedHeight : defaultHeight;
 await call(socket, "Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: viewport === "mobile", screenWidth: width, screenHeight: height });
 const errors = [];
 const failedRequests = [];
@@ -70,7 +75,7 @@ await call(socket, "Runtime.enable");
 await call(socket, "Page.enable");
 await call(socket, "Network.enable");
 await call(socket, "Log.enable");
-await call(socket, "Page.navigate", { url: `${baseUrl}?case=${encodeURIComponent(caseName)}` });
+await call(socket, "Page.navigate", { url: `${baseUrl}?case=${encodeURIComponent(caseName)}&theme=${encodeURIComponent(theme)}` });
 let report;
 for (let i = 0; i < 150; i += 1) {
   const value = await call(socket, "Runtime.evaluate", { expression: "document.querySelector('#harness-result')?.textContent || ''", returnByValue: true });
