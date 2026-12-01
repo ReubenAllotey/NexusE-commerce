@@ -2564,6 +2564,24 @@ async function findOpenPayment(orderId, amount, paymentPurpose = "order") {
   return Array.isArray(data) && data.length > 0 ? data[0] : null;
 }
 
+async function findOpenShippingPayment(orderId) {
+  const { data, error } = await supabaseAdmin
+    .from("payments")
+    .select("id, order_id, user_id, provider, payment_method, payment_network, payment_phone_number, payment_purpose, provider_reference, status, amount, currency, amount_minor, authorization_url, access_code, initialization_lease_id, initialization_lease_expires_at, paid_at, created_at, updated_at")
+    .eq("order_id", orderId)
+    .eq("payment_purpose", "shipping")
+    .in("status", ["pending", "processing"])
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+
+  if (error) {
+    throw error;
+  }
+
+  return Array.isArray(data) && data.length > 0 ? data[0] : null;
+}
+
 async function createPendingPaymentRecord({
   orderId,
   userId,
@@ -2812,6 +2830,16 @@ async function acquireShippingPaymentInitializationLease(paymentId, leaseId) {
   return data ?? null;
 }
 
+async function acquireShippingPaymentRecoveryLease(paymentId, leaseId) {
+  const { data, error } = await supabaseAdmin.rpc("acquire_shipping_payment_recovery_lease", {
+    p_payment_id: paymentId,
+    p_lease_id: leaseId,
+    p_lease_seconds: 120,
+  });
+  if (error) throw error;
+  return data ?? null;
+}
+
 async function completeShippingPaymentInitialization({ paymentId, leaseId, providerReference, authorizationUrl, accessCode }) {
   const { data, error } = await supabaseAdmin.rpc("complete_shipping_payment_initialization", {
     p_payment_id: paymentId,
@@ -2938,6 +2966,128 @@ async function inspectShippingPaymentProviderState(paymentRow) {
   return validation.ok
     ? { state: "successful", payload: payload.data }
     : { state: "invalid", message: validation.message };
+}
+
+function isShippingPaymentAmountMismatchError(error) {
+  return /active shipping payment amount changed/i.test(String(error?.message || ""));
+}
+
+async function recoverMismatchedShippingPayment(paymentRow) {
+  const recoveryLeaseId = crypto.randomUUID();
+  let leaseResult;
+  try {
+    leaseResult = await acquireShippingPaymentRecoveryLease(paymentRow.id, recoveryLeaseId);
+  } catch (error) {
+    console.error("Shipping payment amount-mismatch recovery lease failed", {
+      code: error?.code ?? null,
+      status: error?.status ?? null,
+      message: String(error?.message || "Unknown recovery lease error").slice(0, 240),
+    });
+    return {
+      ok: false,
+      code: "shipping_initialization_unavailable",
+      status: 503,
+      message: "Shipping payment recovery is temporarily unavailable. Please try again shortly.",
+    };
+  }
+
+  if (leaseResult?.state === "busy") {
+    return {
+      ok: false,
+      code: "shipping_initialization_in_progress",
+      status: 409,
+      message: "This shipping payment is already being recovered. Please try again shortly.",
+    };
+  }
+  if (leaseResult?.state === "settled") {
+    return { ok: true, settled: true };
+  }
+  if (leaseResult?.state !== "acquired") {
+    return {
+      ok: false,
+      code: "shipping_initialization_unresolved",
+      status: 409,
+      message: "The previous shipping payment attempt could not be safely recovered. Please contact support.",
+    };
+  }
+
+  const hasProviderReference = Boolean(clean(paymentRow.provider_reference));
+  const hadInitializationLease = Boolean(
+    paymentRow.initialization_lease_id || paymentRow.initialization_lease_expires_at,
+  );
+  const providerState = !hasProviderReference && !hadInitializationLease
+    ? { state: "not_initialized" }
+    : await inspectShippingPaymentProviderState(paymentRow);
+
+  if (providerState.state === "successful") {
+    try {
+      const { error } = await supabaseAdmin.rpc("finalize_shipping_payment", {
+        p_payment_id: paymentRow.id,
+        p_verified_amount: Number(providerState.payload.amount) / 100,
+        p_verified_currency: clean(providerState.payload.currency || paymentRow.currency || "GHS").toUpperCase(),
+      });
+      if (error) throw error;
+
+      const recoveredPayment = await getPaymentByReference(paymentRow.provider_reference) || paymentRow;
+      const recoveredOrder = await loadOrderBundle(paymentRow.order_id);
+      if (recoveredOrder.ok) {
+        const notificationResult = await ensureShippingPaymentConfirmationNotification(recoveredPayment, recoveredOrder.order);
+        if (!notificationResult.ok) throw new Error("The recovered shipping payment notification could not be queued.");
+      }
+    } catch (error) {
+      console.error("Shipping payment amount-mismatch settlement failed", {
+        code: error?.code ?? null,
+        status: error?.status ?? null,
+        message: String(error?.message || "Unknown settlement error").slice(0, 240),
+      });
+      return {
+        ok: false,
+        code: "shipping_initialization_unresolved",
+        status: 409,
+        message: "A successful shipping payment was found but could not be reconciled safely. Please contact support.",
+      };
+    }
+
+    return { ok: true, recovered: true };
+  }
+
+  const canCloseAttempt = providerState.state === "not_initialized"
+    || ["failed", "cancelled", "abandoned"].includes(providerState.state);
+  if (canCloseAttempt) {
+    try {
+      await releaseShippingPaymentInitialization(paymentRow.id, recoveryLeaseId, true);
+      return { ok: true, recovered: true };
+    } catch (error) {
+      console.error("Shipping payment amount-mismatch closure failed", {
+        code: error?.code ?? null,
+        status: error?.status ?? null,
+        message: String(error?.message || "Unknown closure error").slice(0, 240),
+      });
+      return {
+        ok: false,
+        code: "shipping_initialization_unresolved",
+        status: 409,
+        message: "The previous shipping payment attempt could not be safely closed. Please contact support.",
+      };
+    }
+  }
+
+  try {
+    await releaseShippingPaymentInitialization(paymentRow.id, recoveryLeaseId, false);
+  } catch (error) {
+    console.error("Shipping payment amount-mismatch unresolved release failed", {
+      code: error?.code ?? null,
+      status: error?.status ?? null,
+      message: String(error?.message || "Unknown release error").slice(0, 240),
+    });
+  }
+
+  return {
+    ok: false,
+    code: "shipping_initialization_unresolved",
+    status: 409,
+    message: "The previous shipping payment attempt has an unresolved Paystack state. Please contact support before retrying.",
+  };
 }
 
 function buildShippingNoticeValues(order, accounting) {
@@ -7439,10 +7589,10 @@ async function handleInitialize(req, res) {
     sendJson(res, 409, { ok: false, message: "Shipping is still being calculated for this order." });
     return;
   }
-  const authoritativeShippingBalance = paymentPurpose === "shipping-balance"
+  let authoritativeShippingBalance = paymentPurpose === "shipping-balance"
     ? shippingContext.accounting.outstandingShipping
     : 0;
-  const amount = paymentPurpose === "order"
+  let amount = paymentPurpose === "order"
     ? checkoutAmountDueNow
     : Math.max(authoritativeShippingBalance, 0);
 
@@ -7454,12 +7604,12 @@ async function handleInitialize(req, res) {
     return;
   }
 
-  const belowPaystackMinimum = isShippingPayment && amount < PAYSTACK_MINIMUM_GHS;
+  let belowPaystackMinimum = isShippingPayment && amount < PAYSTACK_MINIMUM_GHS;
 
   if (belowPaystackMinimum) {
     let existingOpenPayment;
     try {
-      existingOpenPayment = await findOpenPayment(orderRow.id, amount, "shipping");
+      existingOpenPayment = await findOpenShippingPayment(orderRow.id);
     } catch (error) {
       console.error("Shipping payment minimum preflight failed", {
         code: error?.code ?? null,
@@ -7486,14 +7636,133 @@ async function handleInitialize(req, res) {
   const requestedProviderReference = buildPaymentReference(
     isShippingPayment ? `${orderRow.order_number}-shipping` : orderRow.order_number,
   );
-  let paymentRow = isShippingPayment
-    ? await claimShippingPaymentAttempt({
+  let paymentRow;
+  try {
+    paymentRow = isShippingPayment
+      ? await claimShippingPaymentAttempt({
+          orderId: orderRow.id,
+          userId: orderRow.user_id,
+          amount,
+          providerReference: requestedProviderReference,
+        })
+      : await findOpenPayment(orderRow.id, amount, "order");
+  } catch (error) {
+    if (!isShippingPayment || !isShippingPaymentAmountMismatchError(error)) {
+      if (isShippingPayment) {
+        console.error("Shipping payment attempt claim failed", {
+          code: error?.code ?? null,
+          status: error?.status ?? null,
+          message: String(error?.message || "Unknown claim error").slice(0, 240),
+        });
+        sendJson(res, 503, {
+          ok: false,
+          code: "shipping_initialization_unavailable",
+          message: "Shipping payment initialization is temporarily unavailable. Please try again shortly.",
+        });
+        return;
+      }
+      throw error;
+    }
+
+    let mismatchedPayment;
+    try {
+      mismatchedPayment = await findOpenShippingPayment(orderRow.id);
+    } catch (lookupError) {
+      console.error("Shipping payment amount-mismatch lookup failed", {
+        code: lookupError?.code ?? null,
+        status: lookupError?.status ?? null,
+        message: String(lookupError?.message || "Unknown payment lookup error").slice(0, 240),
+      });
+      sendJson(res, 503, {
+        ok: false,
+        code: "shipping_initialization_unavailable",
+        message: "Shipping payment recovery is temporarily unavailable. Please try again shortly.",
+      });
+      return;
+    }
+
+    if (!mismatchedPayment) {
+      console.error("Shipping payment amount mismatch had no active payment row", {
+        orderIdPresent: Boolean(orderRow.id),
+        requestedAmountMinor: Math.round(amount * 100),
+      });
+      sendJson(res, 409, {
+        ok: false,
+        code: "shipping_initialization_unresolved",
+        message: "The previous shipping payment attempt could not be safely recovered. Please contact support.",
+      });
+      return;
+    }
+
+    const recoveryResult = await recoverMismatchedShippingPayment(mismatchedPayment);
+    if (!recoveryResult.ok) {
+      sendJson(res, recoveryResult.status || 409, {
+        ok: false,
+        code: recoveryResult.code,
+        message: recoveryResult.message,
+      });
+      return;
+    }
+    if (recoveryResult.settled) {
+      sendJson(res, 409, {
+        ok: false,
+        code: "shipping_payment_settled",
+        message: "This shipping payment has already been completed. Please refresh the order.",
+      });
+      return;
+    }
+
+    const refreshedShippingContext = await loadShippingPaymentDetails(orderRow.id, orderRow.user_id || null);
+    if (!refreshedShippingContext.ok || isCancelledOrder(refreshedShippingContext.order)) {
+      sendJson(res, 409, { ok: false, message: "This order is not eligible for a shipping payment." });
+      return;
+    }
+    if (refreshedShippingContext.accounting.status === "pending") {
+      sendJson(res, 409, { ok: false, message: "Shipping is still being calculated for this order." });
+      return;
+    }
+
+    authoritativeShippingBalance = refreshedShippingContext.accounting.outstandingShipping;
+    amount = Math.max(authoritativeShippingBalance, 0);
+    if (amount <= 0) {
+      sendJson(res, 409, {
+        ok: false,
+        code: "shipping_payment_settled",
+        message: "This shipping payment has already been completed. Please refresh the order.",
+      });
+      return;
+    }
+    belowPaystackMinimum = isShippingPayment && amount < PAYSTACK_MINIMUM_GHS;
+    if (belowPaystackMinimum) {
+      sendJson(res, 422, {
+        ok: false,
+        code: "shipping_payment_amount_below_minimum",
+        message: buildShippingPaymentMinimumMessage(amount),
+      });
+      return;
+    }
+
+    try {
+      paymentRow = await claimShippingPaymentAttempt({
         orderId: orderRow.id,
         userId: orderRow.user_id,
         amount,
-        providerReference: requestedProviderReference,
-      })
-    : await findOpenPayment(orderRow.id, amount, "order");
+        providerReference: buildPaymentReference(`${orderRow.order_number}-shipping`),
+      });
+    } catch (retryError) {
+      console.error("Shipping payment retry claim failed after recovery", {
+        code: retryError?.code ?? null,
+        status: retryError?.status ?? null,
+        message: String(retryError?.message || "Unknown retry claim error").slice(0, 240),
+      });
+      sendJson(res, 409, {
+        ok: false,
+        code: "shipping_initialization_unresolved",
+        message: "The updated shipping payment could not be safely prepared. Please try again shortly.",
+      });
+      return;
+    }
+  }
   const providerReference = clean(paymentRow?.provider_reference) || requestedProviderReference;
 
   if (paymentRow?.authorization_url && paymentRow?.access_code) {
