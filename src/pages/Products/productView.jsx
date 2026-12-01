@@ -9,12 +9,16 @@ import {
   getMissingRequiredVariationGroups,
   getProductPurchaseMeta,
   getShippingFee,
-  findVariationCombination,
   resolveProductCompareAt,
   resolveProductPrice,
   useProductBySlug,
   useProducts,
 } from "./productData";
+import {
+  findSelectedVariationCombination,
+  isVariationOptionAvailable,
+  reconcileVariationSelection,
+} from "./variationSelection";
 
 const FALLBACK_IMAGE =
   "data:image/svg+xml;charset=UTF-8," +
@@ -266,7 +270,9 @@ function ProductView({
   const selectionLookup = new Map(selectedOptions.map((option) => [option.groupId, option]));
   const activeSelection = variationGroups
     .map((group) => {
-      const selectedOption = selectionLookup.get(group.id) ?? null;
+      const selectedOption = selectionLookup.get(group.id)
+        ?? selectedOptions.find((option) => String(option?.groupName ?? "").trim().toLowerCase() === String(group.groupName ?? "").trim().toLowerCase())
+        ?? null;
 
       if (!selectedOption) {
         return null;
@@ -276,7 +282,7 @@ function ProductView({
         groupId: group.id ?? "",
         groupName: group.groupName ?? "Variation",
         kind: group.kind ?? "text",
-        optionId: selectedOption.id ?? "",
+        optionId: selectedOption.optionId ?? selectedOption.id ?? "",
         label: selectedOption.label ?? "",
         value: selectedOption.value ?? selectedOption.label ?? "",
         priceDelta: Number(selectedOption.priceDelta) || 0,
@@ -287,7 +293,7 @@ function ProductView({
       };
     })
     .filter(Boolean);
-  const activeCombination = findVariationCombination(variationCombinations, activeSelection);
+  const activeCombination = findSelectedVariationCombination(variationCombinations, activeSelection);
 
   useEffect(() => {
     if (activeCombination?.imageUrl) {
@@ -336,26 +342,7 @@ function ProductView({
     if (variationCombinations.length === 0) {
       return true;
     }
-
-    const candidateValue = String(option.value ?? option.label ?? "").toLowerCase();
-    return variationCombinations.some((combination) => {
-      if (combination.stockQuantity != null && combination.stockQuantity <= 0) {
-        return false;
-      }
-      const combinationOption = combination.selectedOptions.find(
-        (entry) => String(entry.groupName ?? entry.group_name ?? "").toLowerCase() === String(group.groupName ?? "").toLowerCase(),
-      );
-      if (!combinationOption || String(combinationOption.value ?? combinationOption.label ?? "").toLowerCase() !== candidateValue) {
-        return false;
-      }
-      return activeSelection.every((selected) =>
-        String(selected.groupName ?? "").toLowerCase() === String(group.groupName ?? "").toLowerCase()
-          || combination.selectedOptions.some((entry) =>
-            String(entry.groupName ?? entry.group_name ?? "").toLowerCase() === String(selected.groupName ?? "").toLowerCase()
-            && String(entry.value ?? entry.label ?? "").toLowerCase() === String(selected.value ?? selected.label ?? "").toLowerCase(),
-          ),
-      );
-    });
+    return isVariationOptionAvailable(variationCombinations, group, option, selectedOptions, variationGroups);
   };
   const descriptionIsLong = (product?.description?.trim().length ?? 0) > 120;
   const overviewIsLong = (product?.overview?.trim().length ?? 0) > 120;
@@ -396,7 +383,7 @@ function ProductView({
 
   if (loading) {
     return (
-      <main className="product-view">
+      <main className="product-view" data-active-combination={activeCombination?.id ?? ""}>
         <div className="product-view__shell">
           <section className="product-view__layout">
             <div className="shop-empty">
@@ -701,7 +688,7 @@ function ProductView({
                                 setActiveImage(null);
                                 setSelectedOptions((current) => {
                                   const next = current.filter((entry) => entry.groupId !== group.id);
-                                  return [
+                                  const candidate = [
                                     ...next,
                                     {
                                       groupId: group.id ?? "",
@@ -716,7 +703,8 @@ function ProductView({
                                       imageUrl: option.imageUrl ?? "",
                                       isDefault: Boolean(option.isDefault),
                                     },
-                                  ].sort((left, right) =>
+                                  ];
+                                  return reconcileVariationSelection(variationGroups, variationCombinations, candidate).sort((left, right) =>
                                     String(left.groupId).localeCompare(String(right.groupId)),
                                   );
                                 });

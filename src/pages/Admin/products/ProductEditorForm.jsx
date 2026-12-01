@@ -1807,9 +1807,9 @@ function ProductEditorForm({
                   {formData.variationCombinations.every((item) => !item.isActive) ? <p className="admin-product-form__hint">No combinations selected. Select at least one combination to sell this product with combined variations.</p> : null}
                   <button type="button" className="admin-product-form__button admin-product-form__button--ghost" onClick={() => setFormData((current) => ({ ...current, variationCombinations: current.variationCombinations.map((item) => ({ ...item, isActive: true })) }))}>Select all</button>
                   <button type="button" className="admin-product-form__button admin-product-form__button--ghost" onClick={() => setFormData((current) => ({ ...current, variationCombinations: current.variationCombinations.map((item) => ({ ...item, isActive: false })) }))}>Deselect all</button>
-                  <div className="admin-product-form__variation-bulk-editor">
-                    <label className="admin-product-form__variation-inline-field"><span>Selling Price (GH₵)</span><input type="number" min="0" step="0.01" value={bulkCombinationValues.price} onChange={(event) => setBulkCombinationValues((current) => ({ ...current, price: event.target.value }))} placeholder="Leave unchanged" /></label>
-                    <label className="admin-product-form__variation-inline-field"><span>Compare-at Price (GH₵)</span><input type="number" min="0" step="0.01" value={bulkCombinationValues.compareAt} onChange={(event) => setBulkCombinationValues((current) => ({ ...current, compareAt: event.target.value }))} placeholder="Optional" /></label>
+                  <div className="admin-product-form__variation-bulk-editor" data-currency={formData.pricingCurrency}>
+                    <label className="admin-product-form__variation-inline-field"><span>Selling Price ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={bulkCombinationValues.price} onChange={(event) => setBulkCombinationValues((current) => ({ ...current, price: event.target.value }))} placeholder="Leave unchanged" />{formData.pricingCurrency === "CNY" && previewVariationGhs(bulkCombinationValues.price) ? <small className="admin-product-form__hint">Converted: GH₵{previewVariationGhs(bulkCombinationValues.price)}</small> : null}</label>
+                    <label className="admin-product-form__variation-inline-field"><span>Compare-at Price ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={bulkCombinationValues.compareAt} onChange={(event) => setBulkCombinationValues((current) => ({ ...current, compareAt: event.target.value }))} placeholder="Optional" />{formData.pricingCurrency === "CNY" && previewVariationGhs(bulkCombinationValues.compareAt) ? <small className="admin-product-form__hint">Converted: GH₵{previewVariationGhs(bulkCombinationValues.compareAt)}</small> : null}</label>
                     <label className="admin-product-form__variation-inline-field"><span>Stock Quantity</span><input type="number" min="0" step="1" value={bulkCombinationValues.stockQuantity} onChange={(event) => setBulkCombinationValues((current) => ({ ...current, stockQuantity: event.target.value }))} placeholder="Leave unchanged" /></label>
                     <button type="button" className="admin-product-form__button admin-product-form__button--ghost" onClick={applyBulkCombinationValues}>Apply to selected</button>
                   </div>
@@ -1817,19 +1817,25 @@ function ProductEditorForm({
                 <div className="admin-product-form__variation-combination-list">
                   {formData.variationCombinations.map((combination) => (
                     <article key={combination.combinationKey} className="admin-product-form__variation-combination-card">
-                      <label className="admin-product-form__variation-toggle">
-                        <input type="checkbox" checked={Boolean(combination.isActive)} onChange={(event) => updateVariationCombination(combination.combinationKey, "isActive", event.target.checked)} />
-                        Available
-                      </label>
-                      <strong>{combination.selectedOptions.map((option) => option.label || option.value).join(" / ")}</strong>
-                      <span className={`admin-product-form__variation-status${combination.isActive ? " is-active" : ""}`}>{combination.isActive ? "Ready to sell" : "Not for sale"}</span>
+                      <div className="admin-product-form__variation-combination-header">
+                        <strong>{combination.selectedOptions.map((option) => option.label || option.value).join(" / ")}</strong>
+                        <label className="admin-product-form__variation-toggle">
+                          <input type="checkbox" checked={Boolean(combination.isActive)} onChange={(event) => updateVariationCombination(combination.combinationKey, "isActive", event.target.checked)} />
+                          Available
+                        </label>
+                        <span className={`admin-product-form__variation-status${combination.isActive ? " is-active" : ""}`}>{combination.isActive ? "Ready to sell" : "Not for sale"}</span>
+                      </div>
                       {combination.isActive ? <>
+                      <div className="admin-product-form__variation-combination-price-row">
                       <label className="admin-product-form__variation-inline-field"><span>Price ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={combination.price} onChange={(event) => updateVariationCombination(combination.combinationKey, "price", event.target.value)} /></label>
                       {formData.pricingCurrency === "CNY" && previewVariationGhs(combination.price) ? <small className="admin-product-form__hint">Converted selling price: GH₵{previewVariationGhs(combination.price)}</small> : null}
                       <label className="admin-product-form__variation-inline-field"><span>Compare-at ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={combination.compareAt} onChange={(event) => updateVariationCombination(combination.combinationKey, "compareAt", event.target.value)} /></label>
                       {formData.pricingCurrency === "CNY" && previewVariationGhs(combination.compareAt) ? <small className="admin-product-form__hint">Converted compare-at: GH₵{previewVariationGhs(combination.compareAt)}</small> : null}
+                      </div>
+                      <div className="admin-product-form__variation-combination-inventory-row">
                       <label className="admin-product-form__variation-inline-field"><span>SKU</span><input type="text" value={combination.sku} onChange={(event) => updateVariationCombination(combination.combinationKey, "sku", event.target.value)} /></label>
                       <label className="admin-product-form__variation-inline-field"><span>Stock Quantity</span><input type="number" min="0" step="1" value={combination.stockQuantity} onChange={(event) => updateVariationCombination(combination.combinationKey, "stockQuantity", event.target.value)} placeholder="Optional" /></label>
+                      </div>
                       <div className="admin-product-form__variation-combination-media">
                         {combination.imageUrl ? <img className="admin-product-form__variation-combination-image" src={combination.imageUrl} alt="Combination preview" /> : <div className="admin-product-form__variation-combination-placeholder">No image selected</div>}
                         <label className="admin-product-form__button admin-product-form__button--ghost" htmlFor={`combination-image-${combination.id}`}>{combination.imageUrl ? "Change image" : "Upload image"}</label>
