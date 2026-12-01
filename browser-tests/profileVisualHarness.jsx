@@ -4,20 +4,25 @@ import ProfileLayout from "../src/pages/Profile/ProfileLayout.jsx";
 import "../src/App.css";
 
 const params = new URLSearchParams(window.location.search);
-const caseParts = (params.get("case") || "dashboard-10").split("-");
+const caseName = params.get("case") || "dashboard-10";
+const caseParts = caseName.split("-");
 const page = params.get("page") || caseParts[0] || "dashboard";
-const count = Number(params.get("count") || caseParts[1] || 10);
+const count = Number(params.get("count") || (Number.isFinite(Number(caseParts[1])) ? caseParts[1] : 10));
 const authUser = { id: "synthetic-customer", name: "Synthetic Customer", email: "customer@example.invalid" };
+const theme = params.get("theme") || "light";
 
 function makeOrders(size) {
   return Array.from({ length: size }, (_, index) => {
     const delivered = index % 3 === 0;
+    const status = caseName.includes("status-colors")
+      ? ["preorder_received", "processing", "pending_payment", "cancelled", "completed"][index % 5]
+      : delivered ? "delivered" : "processing";
     return {
       id: `order-${index + 1}`,
       orderNumber: `NX-${String(index + 1).padStart(4, "0")}`,
       customerId: authUser.id,
       customerName: authUser.name,
-      status: delivered ? "delivered" : "processing",
+      status,
       paymentStatus: "paid",
       orderType: index % 4 === 0 ? "preorder" : "ready_stock",
       subtotal: 100 + index,
@@ -50,12 +55,14 @@ function waitForPage() {
 }
 
 async function run() {
+  document.body.dataset.theme = theme;
   window.fetch = async (url) => {
     if (url === "/api/account/shipping-credits") return new Response(JSON.stringify({ ok: true, balanceMinor: 0, entries: [] }), { status: 200 });
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   };
+  const notifications = caseName === "dashboard-notifications" ? [{ id: "notice-1", title: "Shipping payment update", message: "Your shipping balance changed.", createdAt: new Date().toISOString(), actionUrl: "/payment?purpose=shipping-balance", actionLabel: "Pay Shipping Balance" }] : [];
   const root = createRoot(document.getElementById("root"));
-  root.render(<MemoryRouter initialEntries={[route]}><ProfileLayout authUser={authUser} orders={orders} notifications={[]} notificationsLoading={false} notificationsError="" addresses={[]} wishlistItems={[]} /></MemoryRouter>);
+  root.render(<MemoryRouter initialEntries={[route]}><ProfileLayout authUser={authUser} orders={orders} notifications={notifications} notificationsLoading={false} notificationsError="" addresses={[]} wishlistItems={[]} /></MemoryRouter>);
   await waitForPage();
   record("profile page renders", Boolean(document.querySelector(".profile-section__title")));
   record("profile navigation renders", document.querySelectorAll(".profile-sidebar__link").length >= 10);
@@ -72,9 +79,44 @@ async function run() {
       await new Promise((resolve) => setTimeout(resolve, 50));
       record("order details expand", Boolean(document.querySelector(".orders-card__details")));
     }
+    const filterLabels = [...document.querySelectorAll(".profile-order-filters label")];
+    const rows = filterLabels.reduce((groups, label) => {
+      const top = Math.round(label.getBoundingClientRect().top);
+      const group = groups.find((entry) => Math.abs(entry.top - top) <= 2);
+      if (group) group.labels += 1;
+      else groups.push({ top, labels: 1 });
+      return groups;
+    }, []);
+    record("filter controls are arranged in rows", page === "orders" ? rows.length >= 2 && rows[0].labels === 3 && rows[1].labels === 3 : rows.length >= 2 && rows[0].labels === 1 && rows[1].labels === 3);
+    const filter = document.querySelector(".profile-order-filters");
+    const filterRect = filter?.getBoundingClientRect();
+    const controls = [...document.querySelectorAll(".profile-order-filters input, .profile-order-filters select")];
+    const contained = controls.every((control) => {
+      const rect = control.getBoundingClientRect();
+      return filterRect && rect.left >= filterRect.left && rect.right <= filterRect.right && rect.top >= filterRect.top && rect.bottom <= filterRect.bottom;
+    });
+    const overlaps = controls.some((left, index) => controls.slice(index + 1).some((right) => {
+      const a = left.getBoundingClientRect();
+      const b = right.getBoundingClientRect();
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    }));
+    record("filter controls are contained without overlap", contained && !overlaps);
   }
   if (page === "shipments") record("shipment track is visible", document.body.textContent.includes("BATCH-AIR-001"));
   if (page === "dashboard") record("dashboard shipment counter is visible", document.body.textContent.includes("Shipments"));
+  if (caseName === "dashboard-notifications") {
+    const action = document.querySelector(".dashboard-notification-link");
+    const style = action ? getComputedStyle(action) : null;
+    record("notification action label is preserved", action?.textContent.trim() === "Pay Shipping Balance");
+    record("notification action text is visible", Boolean(action && style?.color === "rgb(255, 255, 255)" && style.backgroundColor !== "rgba(0, 0, 0, 0)"));
+  }
+  if (caseName.includes("status-colors")) {
+    const colors = [...document.querySelectorAll(".orders-card__status")].map((element) => {
+      const style = getComputedStyle(element);
+      return { className: element.className, background: style.backgroundColor, color: style.color };
+    });
+    record("status badges use semantic colors", colors.some((item) => item.className.includes("is-transit") && item.color === "rgb(29, 78, 216)") && colors.some((item) => item.className.includes("is-pending") && item.color === "rgb(161, 98, 7)") && colors.some((item) => item.className.includes("is-error") && item.color === "rgb(185, 28, 28)") && colors.some((item) => item.className.includes("is-delivered") && item.color === "rgb(22, 101, 52)"));
+  }
   document.body.insertAdjacentHTML("beforeend", `<pre id="harness-result">${JSON.stringify({ results })}</pre>`);
 }
 

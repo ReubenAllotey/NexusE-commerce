@@ -32,6 +32,14 @@ function getShippingCreditApplied(order) {
   return Number(order?.shippingCreditApplied ?? order?.shipping_credit_applied ?? order?.creditApplied ?? 0) || 0;
 }
 
+function getOrderStatusClass(status) {
+  const normalized = String(status ?? "").toLowerCase().replace(/[-\s]+/g, "_");
+  if (["delivered", "completed"].includes(normalized)) return "is-delivered";
+  if (["cancelled", "canceled", "failed"].includes(normalized)) return "is-error";
+  if (["pending", "pending_payment"].includes(normalized)) return "is-pending";
+  return "is-transit";
+}
+
 function getTrackForOrder(tracks, orderId) {
   return tracks.find((track) =>
     (Array.isArray(track.orders) && track.orders.some((order) => String(order?.id ?? order?.order_id) === String(orderId))) ||
@@ -101,7 +109,7 @@ function MyOrders({ orders = [], authUser = null }) {
       {shipmentsLoading ? <p className="orders-panel__eyebrow">Loading live shipment updates...</p> : null}{shipmentsError ? <p className="profile-inline-error">{shipmentsError}</p> : null}
       <section className="orders-panel"><div className="orders-panel__header"><div><p className="orders-panel__eyebrow">Order list</p><h2>All orders</h2></div><span>{filteredOrders.length} matching record{filteredOrders.length === 1 ? "" : "s"}</span></div><OrderFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus} type={type} setType={setType} from={from} setFrom={setFrom} to={to} setTo={setTo} sort={sort} setSort={setSort} />
         {pageOrders.length ? <div className="orders-list">{pageOrders.map((order) => { const isActive = activeOrderId === order.id; const accounting = getShippingAccounting(order); const shipment = getTrackForOrder(tracks, order.id); const canPayShipping = accounting.status === "unpaid" || accounting.status === "partial"; return <article className={`orders-card${isActive ? " is-active" : ""}`} key={order.id}>
-          <div className="orders-card__header"><div><p>{order.orderNumber}</p><strong>{getOrderItemCount(order)} item{getOrderItemCount(order) === 1 ? "" : "s"} - {formatDate(order.createdAt)}</strong></div><span className={`orders-card__status ${isDeliveredOrder(order) ? "is-delivered" : "is-transit"}`}>{getOrderStatusLabel(order.status)}</span></div>
+          <div className="orders-card__header"><div><p>{order.orderNumber}</p><strong>{getOrderItemCount(order)} item{getOrderItemCount(order) === 1 ? "" : "s"} - {formatDate(order.createdAt)}</strong></div><span className={`orders-card__status ${getOrderStatusClass(order.status)}`}>{getOrderStatusLabel(order.status)}</span></div>
           <div className="orders-card__compact-summary"><div className="orders-card__product-summary">{order.items?.[0]?.image ? <img src={order.items[0].image} alt="" /> : <span aria-hidden="true">N</span>}<div><strong>{order.items?.[0]?.name || "Order items"}</strong><small>{getOrderItemCount(order) > 1 ? `+ ${getOrderItemCount(order) - 1} more item${getOrderItemCount(order) === 2 ? "" : "s"}` : getOrderTypeLabel(order)}</small></div></div><div><span>Total</span><strong>{formatMoney(order.total)}</strong></div><div><span>Shipping</span><strong>{accounting.outstandingShipping > 0 ? formatMoney(accounting.outstandingShipping) : "Paid"}</strong></div></div>
           {shipment ? <div className="orders-card__shipment-line"><span>Shipment</span><strong>{shipment.currentStatusLabel}</strong><small>{shipment.batchNumber} - {shipment.progressPercent}%</small></div> : null}
           <div className="orders-card__actions"><button type="button" className="orders-card__button" onClick={() => setActiveOrderId(isActive ? null : order.id)}>{isActive ? "Hide details" : "View details"}</button>{!isDeliveredOrder(order) ? <Link to="/profile/shipments" className="orders-card__button orders-card__button--ghost">Track shipment</Link> : null}{canPayShipping ? <Link to={`/payment?purpose=shipping-balance&orderId=${encodeURIComponent(order.id)}&orderNumber=${encodeURIComponent(order.orderNumber ?? "")}`} className="orders-card__button orders-card__button--primary">Pay Shipping Fee</Link> : null}{accounting.status === "pending" ? <span className="orders-card__pending">Shipping fee pending</span> : null}</div>
