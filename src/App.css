@@ -10197,6 +10197,33 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   .admin-shipment-fee-excluded > div { flex-direction: column; gap: 2px; }
 }
 
+.admin-product-form__variation-bulk-editor[data-currency="GHS"] > .admin-product-form__variation-inline-field:nth-child(1) > span,
+.admin-product-form__variation-bulk-editor[data-currency="GHS"] > .admin-product-form__variation-inline-field:nth-child(2) > span,
+.admin-product-form__variation-bulk-editor[data-currency="CNY"] > .admin-product-form__variation-inline-field:nth-child(1) > span,
+.admin-product-form__variation-bulk-editor[data-currency="CNY"] > .admin-product-form__variation-inline-field:nth-child(2) > span {
+  font-size: 0;
+}
+
+.admin-product-form__variation-bulk-editor[data-currency="GHS"] > .admin-product-form__variation-inline-field:nth-child(1) > span::after {
+  content: "Selling Price (GH₵)";
+  font-size: 0.84rem;
+}
+
+.admin-product-form__variation-bulk-editor[data-currency="GHS"] > .admin-product-form__variation-inline-field:nth-child(2) > span::after {
+  content: "Compare-at Price (GH₵)";
+  font-size: 0.84rem;
+}
+
+.admin-product-form__variation-bulk-editor[data-currency="CNY"] > .admin-product-form__variation-inline-field:nth-child(1) > span::after {
+  content: "Selling Price (CNY)";
+  font-size: 0.84rem;
+}
+
+.admin-product-form__variation-bulk-editor[data-currency="CNY"] > .admin-product-form__variation-inline-field:nth-child(2) > span::after {
+  content: "Compare-at Price (CNY)";
+  font-size: 0.84rem;
+}
+
 .shipping-panel {
   padding: 1.2rem;
   border: 1px solid rgba(207, 217, 230, 0.7);
@@ -39062,4 +39089,125 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
 
 .profile-page .address-modal__check input {
   accent-color: var(--profile-primary);
+}
+
+/* Final cascade for the combined variation editor. */
+.admin-product-form__variation-combination-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: stretch;
+  padding: 1rem;
+  overflow: hidden;
+}
+
+.admin-product-form__variation-combination-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-header > strong {
+  min-width: 0;
+  color: #13244c;
+  overflow-wrap: anywhere;
+}
+
+.admin-product-form__variation-combination-header .admin-product-form__variation-status {
+  justify-self: end;
+}
+
+.admin-product-form__variation-combination-price-row,
+.admin-product-form__variation-combination-inventory-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-price-row > .admin-product-form__variation-inline-field {
+  grid-column: auto;
+  grid-row: 1;
+}
+
+.admin-product-form__variation-combination-price-row > .admin-product-form__variation-inline-field:nth-of-type(2) {
+  grid-column: 2;
+}
+
+.admin-product-form__variation-combination-price-row > .admin-product-form__hint {
+  align-self: start;
+  margin-top: -0.65rem;
+  font-size: 0.78rem;
+}
+
+.admin-product-form__variation-combination-price-row > .admin-product-form__hint:nth-of-type(1) {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.admin-product-form__variation-combination-price-row > .admin-product-form__hint:nth-of-type(2) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.admin-product-form__variation-combination-card .admin-product-form__variation-inline-field {
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-card .admin-product-form__variation-inline-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.admin-product-form__variation-combination-card > label:nth-of-type(2) span,
+.admin-product-form__variation-combination-card > label:nth-of-type(3) span {
+  font-size: inherit;
+}
+
+.admin-product-form__variation-combination-card > label:nth-of-type(2) span::before,
+.admin-product-form__variation-combination-card > label:nth-of-type(3) span::before {
+  content: none;
+}
+
+.admin-product-form__variation-combination-media {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding-top: 0.2rem;
+}
+
+.admin-product-form__variation-combination-media .admin-product-form__button {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .admin-product-form__variation-combination-header,
+  .admin-product-form__variation-combination-price-row,
+  .admin-product-form__variation-combination-inventory-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__variation-combination-price-row > .admin-product-form__variation-inline-field:nth-of-type(2),
+  .admin-product-form__variation-combination-price-row > .admin-product-form__hint:nth-of-type(1),
+  .admin-product-form__variation-combination-price-row > .admin-product-form__hint:nth-of-type(2) {
+    grid-column: 1;
+  }
+
+  .admin-product-form__variation-combination-price-row > .admin-product-form__variation-inline-field:nth-of-type(2) {
+    grid-row: auto;
+  }
+
+  .admin-product-form__variation-combination-price-row > .admin-product-form__hint {
+    grid-row: auto;
+    margin-top: -0.65rem;
+  }
+
+  .admin-product-form__variation-combination-header .admin-product-form__variation-status {
+    justify-self: start;
+  }
 }
