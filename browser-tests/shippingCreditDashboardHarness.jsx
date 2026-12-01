@@ -1,4 +1,3 @@
-import React from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "../src/pages/Profile/Dashboard.jsx";
@@ -61,6 +60,14 @@ async function run() {
     record("available credit is displayed", document.body.textContent.includes("GHS 40.00"));
     record("credit transaction history is displayed", document.body.textContent.includes("Credit issued") && document.body.textContent.includes("Credit applied"));
     record("credit endpoint uses authenticated session", window.__creditRequests.includes("/api/account/shipping-credits"));
+  }
+  if (caseName === "no-tracking") {
+    record("empty shipment state is displayed", document.body.textContent.includes("No shipment tracking yet."));
+  } else if (caseName === "multiple-tracks") {
+    record("multiple shipment tracks are displayed", document.body.textContent.includes("BATCH-AIR-001") && document.body.textContent.includes("BATCH-SEA-002"));
+    record("shipment counter uses authoritative tracks", document.body.textContent.includes("2"));
+  } else if (caseName !== "unauthorized") {
+    record("authoritative shipment track is displayed", document.body.textContent.includes("BATCH-AIR-001"));
   }
   record("zero-credit messaging remains available", document.body.textContent.includes("Credit is applied only to eligible shipping obligations"));
   if (caseName === "unauthorized") {

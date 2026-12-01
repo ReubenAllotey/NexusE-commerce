@@ -1,393 +1,113 @@
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import ProfileSectionShell from "./ProfileSectionShell";
 import {
-  getOrderTypeLabel,
   getOrderStatusLabel,
+  getOrderTypeLabel,
   isDeliveredOrder,
   isInTransitOrder,
-  isPreorderOrder,
   isOwnedOrder,
+  isPreorderOrder,
 } from "./ordersStorage";
-import {
-  getShipmentProgressPercent,
-  useShipmentBatches,
-} from "../../shared/shipmentStorage";
+import { useCustomerShipmentTracks } from "../../shared/shipmentStorage";
 import { getShippingAccounting } from "../../shared/shippingPayment";
 
+const PAGE_SIZE = 10;
+
 function formatMoney(value) {
-  return new Intl.NumberFormat("en-GH", {
-    style: "currency",
-    currency: "GHS",
-    currencyDisplay: "symbol",
-    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
-    maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
-  }).format(Number(value) || 0);
+  return new Intl.NumberFormat("en-GH", { style: "currency", currency: "GHS", currencyDisplay: "symbol", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0);
 }
 
 function formatDate(value) {
-  if (!value) {
-    return "Recently";
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(value));
+  if (!value) return "Recently";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Recently" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
-function formatOrderStatus(status) {
-  return getOrderStatusLabel(status);
+function getOrderItemCount(order) {
+  return (Array.isArray(order?.items) ? order.items : []).reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
 }
 
-function getShipmentProgress(order, shipment) {
-  if (shipment) {
-    return shipment.progressPercent ?? 0;
-  }
-
-  if (isDeliveredOrder(order)) {
-    return 100;
-  }
-
-  if (isInTransitOrder(order)) {
-    return 68;
-  }
-
-  return 34;
+function getShippingCreditApplied(order) {
+  return Number(order?.shippingCreditApplied ?? order?.shipping_credit_applied ?? order?.creditApplied ?? 0) || 0;
 }
 
-function getShipmentStatusLabel(order, shipment) {
-  if (shipment?.currentStatus === "delivered") {
-    return "Delivered";
-  }
-
-  if (shipment?.currentStatus === "out_for_delivery") {
-    return "Out for delivery";
-  }
-
-  if (shipment?.currentStatus === "arrived_in_ghana") {
-    return "Arrived in Ghana";
-  }
-
-  if (shipment?.currentStatus === "in_transit") {
-    return "In transit";
-  }
-
-  if (shipment?.currentStatus === "shipped_from_china") {
-    return "Shipped from China";
-  }
-
-  if (shipment?.currentStatus === "preparing") {
-    return "Preparing";
-  }
-
-  if (isDeliveredOrder(order)) {
-    return "Delivered";
-  }
-
-  if (isInTransitOrder(order)) {
-    return "In transit";
-  }
-
-  return "Preparing";
+function getTrackForOrder(tracks, orderId) {
+  return tracks.find((track) =>
+    (Array.isArray(track.orders) && track.orders.some((order) => String(order?.id ?? order?.order_id) === String(orderId))) ||
+    (Array.isArray(track.items) && track.items.some((item) => String(item?.orderId) === String(orderId))),
+  ) ?? null;
 }
 
-function MyOrders({
-  orders = [],
-  authUser = null,
-}) {
+function OrderFilters({ search, setSearch, status, setStatus, type, setType, from, setFrom, to, setTo, sort, setSort }) {
+  return (
+    <div className="profile-order-filters" aria-label="Order filters">
+      <label className="profile-order-filters__search"><span>Search orders</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Order reference or product" /></label>
+      <label><span>Status</span><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option><option value="pending_payment">Pending payment</option><option value="processing">Processing</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></label>
+      <label><span>Order type</span><select value={type} onChange={(event) => setType(event.target.value)}><option value="all">All types</option><option value="preorder">Pre-order</option><option value="ready_stock">Ready stock</option></select></label>
+      <label><span>From</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+      <label><span>To</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+      <label><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+    </div>
+  );
+}
+
+function OrderDetails({ order, accounting }) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const creditApplied = getShippingCreditApplied(order);
+  return (
+    <div className="orders-card__details">
+      <div className="orders-card__details-header"><h3>Order details</h3><span>{items.length} line item{items.length === 1 ? "" : "s"}</span></div>
+      <ul className="orders-items">{items.map((item) => <li className="orders-item" key={item.key ?? item.id ?? item.name}><div className="orders-item__media">{item.image ? <img src={item.image} alt="" /> : <span aria-hidden="true">N</span>}</div><div className="orders-item__details"><strong>{item.name}</strong><span>{item.brand || "Nexus product"}</span>{item.variant?.label ? <span>{item.variant.label}</span> : null}<span>Qty {item.quantity}</span></div><div className="orders-item__price"><strong>{formatMoney(item.lineSubtotal)}</strong><span>Shipping {formatMoney(item.lineShipping)}</span>{(Number(item.shippingPaidAmount) || 0) > 0 ? <span>Shipping paid {formatMoney(item.shippingPaidAmount)}</span> : null}{Math.max((Number(item.lineShipping) || 0) - (Number(item.shippingPaidAmount) || 0), 0) > 0 ? <span>Shipping remaining {formatMoney(Math.max((Number(item.lineShipping) || 0) - (Number(item.shippingPaidAmount) || 0), 0))}</span> : null}</div></li>)}</ul>
+      <div className="orders-card__totals"><div><span>Product subtotal</span><strong>{formatMoney(order.subtotal ?? 0)}</strong></div><div><span>Shipping fee</span><strong>{formatMoney(accounting.knownShipping)}</strong></div><div><span>Shipping paid</span><strong>{formatMoney(accounting.paidShipping)}</strong></div><div><span>Shipping credit applied</span><strong>{formatMoney(creditApplied)}</strong></div><div><span>Shipping balance</span><strong>{accounting.outstandingShipping > 0 ? formatMoney(accounting.outstandingShipping) : "Paid"}</strong></div><div><span>Grand total</span><strong>{formatMoney(order.total ?? 0)}</strong></div></div>
+      <p className="orders-card__arrival">Estimated arrival: {order.estimatedArrival || "To be confirmed"}</p>
+    </div>
+  );
+}
+
+function MyOrders({ orders = [], authUser = null }) {
   const [activeOrderId, setActiveOrderId] = useState(null);
-
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [type, setType] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [page, setPage] = useState(1);
   const visibleOrders = orders.filter((order) => isOwnedOrder(order, authUser));
+  const { tracks, loading: shipmentsLoading, error: shipmentsError } = useCustomerShipmentTracks();
 
-  useEffect(() => {
-    const firstOrderId = visibleOrders[0]?.id ?? null;
+  const filteredOrders = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return visibleOrders.filter((order) => {
+      const date = String(order.createdAt || "").slice(0, 10);
+      const haystack = [order.orderNumber, ...(Array.isArray(order.items) ? order.items : []).map((item) => item.name)].join(" ").toLowerCase();
+      return (!query || haystack.includes(query)) && (status === "all" || String(order.status).toLowerCase() === status) && (type === "all" || (isPreorderOrder(order) ? "preorder" : "ready_stock") === type) && (!from || date >= from) && (!to || date <= to);
+    }).sort((left, right) => {
+      const difference = new Date(left.createdAt || 0) - new Date(right.createdAt || 0);
+      return sort === "oldest" ? difference : -difference;
+    });
+  }, [visibleOrders, search, status, type, from, to, sort]);
 
-    if (!firstOrderId) {
-      setActiveOrderId(null);
-      return;
-    }
+  const pageCount = Math.max(Math.ceil(filteredOrders.length / PAGE_SIZE), 1);
+  const currentPage = Math.min(page, pageCount);
+  const pageOrders = filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-    if (!visibleOrders.some((order) => order.id === activeOrderId)) {
-      setActiveOrderId(firstOrderId);
-    }
-  }, [visibleOrders, activeOrderId]);
-
-  const {
-    shipmentsByOrderId,
-    loading: shipmentsLoading,
-    error: shipmentsError,
-  } = useShipmentBatches({ orders: visibleOrders });
-
-  const summary = {
-    total: visibleOrders.length,
-    inTransit: visibleOrders.filter(isInTransitOrder).length,
-    delivered: visibleOrders.filter(isDeliveredOrder).length,
-  };
+  const summary = { total: visibleOrders.length, inTransit: visibleOrders.filter(isInTransitOrder).length, delivered: visibleOrders.filter(isDeliveredOrder).length };
 
   return (
-    <ProfileSectionShell
-      eyebrow="Orders"
-      title="My Orders"
-      description="View and track all your orders."
-    >
-      <div className="orders-summary" aria-label="Order summary">
-        <article className="orders-summary__card">
-          <span className="orders-summary__label">Total Orders</span>
-          <strong className="orders-summary__value">{summary.total}</strong>
-          <p className="orders-summary__note">All orders placed from this account.</p>
-        </article>
-
-        <article className="orders-summary__card">
-          <span className="orders-summary__label">In Transit</span>
-          <strong className="orders-summary__value">{summary.inTransit}</strong>
-          <p className="orders-summary__note">Orders that are on the way.</p>
-        </article>
-
-        <article className="orders-summary__card">
-          <span className="orders-summary__label">Delivered</span>
-          <strong className="orders-summary__value">{summary.delivered}</strong>
-          <p className="orders-summary__note">Orders marked as complete.</p>
-        </article>
-      </div>
-
-      {shipmentsLoading ? (
-        <p className="orders-panel__eyebrow">Loading live shipment updates...</p>
-      ) : null}
-      {shipmentsError ? (
-        <p className="orders-panel__eyebrow">{shipmentsError}</p>
-      ) : null}
-
-      <section className="orders-panel">
-        <div className="orders-panel__header">
-          <div>
-            <p className="orders-panel__eyebrow">Order history</p>
-            <h2>Recent orders</h2>
-          </div>
-          <span>{summary.total} record{summary.total === 1 ? "" : "s"}</span>
-        </div>
-
-        {visibleOrders.length > 0 ? (
-          <div className="orders-list">
-            {visibleOrders.map((order) => {
-              const isActive = activeOrderId === order.id;
-              const delivered = isDeliveredOrder(order);
-              const preorder = isPreorderOrder(order);
-              const items = Array.isArray(order.items) ? order.items : [];
-              const hasPendingShipping = items.some((item) => item.shippingFeeStatus === "pending");
-              const shippingDue = items.reduce(
-                (sum, item) => sum + Math.max((Number(item.lineShipping) || 0) - (Number(item.shippingPaidAmount) || 0), 0),
-                0,
-              );
-              const shippingSummary = hasPendingShipping
-                ? shippingDue > 0 ? `Pending / ${formatMoney(shippingDue)} outstanding` : "Pending / To be confirmed"
-                : shippingDue > 0
-                  ? `Outstanding ${formatMoney(shippingDue)}`
-                  : (order.shippingTotal ?? 0) > 0 ? "Shipping paid" : "Free";
-              const shippingAccounting = getShippingAccounting(order);
-              const orderCount = items.reduce(
-                (sum, item) => sum + (item.quantity ?? 1),
-                0,
-              );
-              const shipment = shipmentsByOrderId.get(order.id) ?? null;
-              const shipmentLabel = getShipmentStatusLabel(order, shipment);
-              const shipmentProgress = shipment
-                ? getShipmentProgressPercent(
-                    shipment.currentStep ?? 0,
-                    shipment.currentStatus ?? "",
-                  )
-                : getShipmentProgress(order, shipment);
-
-              return (
-                <article
-                  key={order.id}
-                  className={`orders-card${isActive ? " is-active" : ""}`}
-                >
-                  <div className="orders-card__header">
-                    <div>
-                      <p>{order.orderNumber}</p>
-                      <strong>
-                        {orderCount} item{orderCount === 1 ? "" : "s"} placed on{" "}
-                        {formatDate(order.createdAt)}
-                      </strong>
-                    </div>
-
-                    <span
-                      className={`orders-card__status ${
-                        delivered ? "is-delivered" : "is-transit"
-                      }`}
-                    >
-                      {formatOrderStatus(order.status)}
-                    </span>
-                    <span className={`orders-card__type${preorder ? " is-preorder" : ""}`}>
-                      {getOrderTypeLabel(order)}
-                    </span>
-                  </div>
-
-                  <div className="orders-card__meta">
-                    <div>
-                      <span>Customer</span>
-                      <strong>{order.customerName}</strong>
-                    </div>
-                    <div>
-                      <span>Total</span>
-                      <strong>{formatMoney(order.total ?? 0)}</strong>
-                    </div>
-                    <div>
-                      <span>Updated</span>
-                      <strong>{formatDate(order.updatedAt)}</strong>
-                    </div>
-                    <div>
-                      <span>Shipment</span>
-                      <strong>{shipment?.stepLabel ?? shipmentLabel}</strong>
-                    </div>
-                    <div>
-                      <span>Order type</span>
-                      <strong>{getOrderTypeLabel(order)}</strong>
-                    </div>
-                    <div>
-                      <span>Tracking</span>
-                      <strong>{shipmentProgress}%</strong>
-                    </div>
-                  </div>
-
-                  <div className="orders-card__actions">
-                    <button
-                      type="button"
-                      className="orders-card__button"
-                      onClick={() =>
-                        setActiveOrderId(isActive ? null : order.id)
-                      }
-                    >
-                      {isActive ? "Hide details" : "View details"}
-                    </button>
-
-                    {!delivered ? (
-                      <Link
-                        to="/profile/shipments"
-                        className="orders-card__button orders-card__button--ghost"
-                      >
-                        Track shipment
-                      </Link>
-                    ) : null}
-                    {shippingAccounting.status === "unpaid" || shippingAccounting.status === "partial" ? (
-                      <Link
-                        to={`/payment?purpose=shipping-balance&orderId=${encodeURIComponent(order.id)}&orderNumber=${encodeURIComponent(order.orderNumber ?? "")}`}
-                        className="orders-card__button orders-card__button--primary"
-                      >
-                        Pay Shipping Fee
-                      </Link>
-                    ) : null}
-                  </div>
-
-                  {shipment?.latestEvent ? (
-                    <div className="orders-card__details">
-                      <div className="orders-card__details-header">
-                        <h3>Latest shipment update</h3>
-                        <span>{shipment.latestEvent.title}</span>
-                      </div>
-                      <p>{shipment.latestEvent.message || shipment.latestEvent.location}</p>
-                    </div>
-                  ) : null}
-
-                  {isActive ? (
-                    <div className="orders-card__details">
-                      <div className="orders-card__details-header">
-                        <h3>Items in this order</h3>
-                        <span>{order.items.length} line item{order.items.length === 1 ? "" : "s"}</span>
-                      </div>
-
-                      <ul className="orders-items">
-                        {items.map((item) => (
-                          <li className="orders-item" key={item.key}>
-                            <div className="orders-item__media">
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                className={item.imageClassName ?? ""}
-                              />
-                            </div>
-
-                            <div className="orders-item__details">
-                              <strong>{item.name}</strong>
-                              <span>{item.brand}</span>
-                              {item.variant?.label || item.variant?.color || item.variant?.size ? (
-                                <span>
-                                  {item.variant.label ||
-                                    [item.variant.color, item.variant.size]
-                                      .filter(Boolean)
-                                      .join(" / ")}
-                                </span>
-                              ) : null}
-                              {preorder && item.estimatedArrival ? (
-                                <span>Estimated arrival {item.estimatedArrival}</span>
-                              ) : null}
-                              <span>Qty {item.quantity}</span>
-                            </div>
-
-                            <div className="orders-item__price">
-                              <strong>{formatMoney(item.lineSubtotal)}</strong>
-                              <span>Shipping {formatMoney(item.lineShipping)}</span>
-                              {(Number(item.shippingPaidAmount) || 0) > 0 ? (
-                                <span>
-                                  Shipping paid {formatMoney(item.shippingPaidAmount)}
-                                </span>
-                              ) : null}
-                              {Math.max(
-                                (Number(item.lineShipping) || 0) - (Number(item.shippingPaidAmount) || 0),
-                                0,
-                              ) > 0 ? (
-                                <span>
-                                  Shipping remaining {formatMoney(
-                                    Math.max(
-                                      (Number(item.lineShipping) || 0) - (Number(item.shippingPaidAmount) || 0),
-                                      0,
-                                    ),
-                                  )}
-                                </span>
-                              ) : null}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-
-                      <div className="orders-card__totals">
-                        <div>
-                          <span>Subtotal</span>
-                          <strong>{formatMoney(order.subtotal ?? 0)}</strong>
-                        </div>
-                        <div>
-                          <span>Shipping</span>
-                          <strong>{shippingSummary}</strong>
-                        </div>
-                        <div>
-                          <span>Estimated arrival</span>
-                          <strong>{order.estimatedArrival || "To be confirmed"}</strong>
-                        </div>
-                        <div>
-                          <span>Grand total</span>
-                          <strong>{formatMoney(order.total ?? 0)}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="orders-empty">
-            <h3>No orders yet</h3>
-            <p>
-              Place your first order and it will appear here with live tracking
-              details.
-            </p>
-            <Link to="/products" className="orders-empty__button">
-              Start shopping
-            </Link>
-          </div>
-        )}
+    <ProfileSectionShell eyebrow="Orders" title="My Orders" description="Search, filter and review your orders without losing the actions you need.">
+      <div className="orders-summary" aria-label="Order summary"><article className="orders-summary__card"><span className="orders-summary__label">Total orders</span><strong className="orders-summary__value">{summary.total}</strong><p className="orders-summary__note">All orders placed from this account.</p></article><article className="orders-summary__card"><span className="orders-summary__label">In transit</span><strong className="orders-summary__value">{summary.inTransit}</strong><p className="orders-summary__note">Orders moving through delivery.</p></article><article className="orders-summary__card"><span className="orders-summary__label">Delivered</span><strong className="orders-summary__value">{summary.delivered}</strong><p className="orders-summary__note">Completed deliveries.</p></article></div>
+      {shipmentsLoading ? <p className="orders-panel__eyebrow">Loading live shipment updates...</p> : null}{shipmentsError ? <p className="profile-inline-error">{shipmentsError}</p> : null}
+      <section className="orders-panel"><div className="orders-panel__header"><div><p className="orders-panel__eyebrow">Order list</p><h2>All orders</h2></div><span>{filteredOrders.length} matching record{filteredOrders.length === 1 ? "" : "s"}</span></div><OrderFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus} type={type} setType={setType} from={from} setFrom={setFrom} to={to} setTo={setTo} sort={sort} setSort={setSort} />
+        {pageOrders.length ? <div className="orders-list">{pageOrders.map((order) => { const isActive = activeOrderId === order.id; const accounting = getShippingAccounting(order); const shipment = getTrackForOrder(tracks, order.id); const canPayShipping = accounting.status === "unpaid" || accounting.status === "partial"; return <article className={`orders-card${isActive ? " is-active" : ""}`} key={order.id}>
+          <div className="orders-card__header"><div><p>{order.orderNumber}</p><strong>{getOrderItemCount(order)} item{getOrderItemCount(order) === 1 ? "" : "s"} - {formatDate(order.createdAt)}</strong></div><span className={`orders-card__status ${isDeliveredOrder(order) ? "is-delivered" : "is-transit"}`}>{getOrderStatusLabel(order.status)}</span></div>
+          <div className="orders-card__compact-summary"><div className="orders-card__product-summary">{order.items?.[0]?.image ? <img src={order.items[0].image} alt="" /> : <span aria-hidden="true">N</span>}<div><strong>{order.items?.[0]?.name || "Order items"}</strong><small>{getOrderItemCount(order) > 1 ? `+ ${getOrderItemCount(order) - 1} more item${getOrderItemCount(order) === 2 ? "" : "s"}` : getOrderTypeLabel(order)}</small></div></div><div><span>Total</span><strong>{formatMoney(order.total)}</strong></div><div><span>Shipping</span><strong>{accounting.outstandingShipping > 0 ? formatMoney(accounting.outstandingShipping) : "Paid"}</strong></div></div>
+          {shipment ? <div className="orders-card__shipment-line"><span>Shipment</span><strong>{shipment.currentStatusLabel}</strong><small>{shipment.batchNumber} - {shipment.progressPercent}%</small></div> : null}
+          <div className="orders-card__actions"><button type="button" className="orders-card__button" onClick={() => setActiveOrderId(isActive ? null : order.id)}>{isActive ? "Hide details" : "View details"}</button>{!isDeliveredOrder(order) ? <Link to="/profile/shipments" className="orders-card__button orders-card__button--ghost">Track shipment</Link> : null}{canPayShipping ? <Link to={`/payment?purpose=shipping-balance&orderId=${encodeURIComponent(order.id)}&orderNumber=${encodeURIComponent(order.orderNumber ?? "")}`} className="orders-card__button orders-card__button--primary">Pay Shipping Fee</Link> : null}{accounting.status === "pending" ? <span className="orders-card__pending">Shipping fee pending</span> : null}</div>
+          {isActive ? <OrderDetails order={order} accounting={accounting} /> : null}
+        </article>; })}</div> : <div className="orders-empty"><h3>{visibleOrders.length ? "No orders match" : "No orders yet"}</h3><p>{visibleOrders.length ? "Try changing your search or filters." : "Place your first order and it will appear here with live tracking details."}</p>{!visibleOrders.length ? <Link to="/products" className="orders-empty__button">Start shopping</Link> : null}</div>}
+        {filteredOrders.length > PAGE_SIZE ? <div className="profile-pagination"><span>Page {currentPage} of {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1}>Previous</button><button type="button" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={currentPage === pageCount}>Next</button></div> : null}
       </section>
     </ProfileSectionShell>
   );
