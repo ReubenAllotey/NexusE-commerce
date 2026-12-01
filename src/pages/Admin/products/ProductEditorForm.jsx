@@ -359,7 +359,7 @@ function createBlankVariationGroup(index = 0) {
   };
 }
 
-function summarizeVariationGroups(groups = []) {
+function summarizeVariationGroups(groups = [], currency = "GHS") {
   return (Array.isArray(groups) ? groups : [])
     .map((group) => {
       const groupName = String(group?.groupName ?? "").trim();
@@ -373,14 +373,14 @@ function summarizeVariationGroups(groups = []) {
           const parts = [label];
           const variationPrice = Number(option?.priceDelta ?? 0);
           if (Number.isFinite(variationPrice) && variationPrice > 0) {
-            parts.push(`Variation Price GH₵${variationPrice.toFixed(2)}`);
+            parts.push(`Variation Price ${currency}${variationPrice.toFixed(2)}`);
           }
 
           const variationCompareAtPrice = option?.compareAtDelta;
           if (variationCompareAtPrice != null && variationCompareAtPrice !== "") {
             const numeric = Number(variationCompareAtPrice);
             if (Number.isFinite(numeric) && numeric > 0) {
-              parts.push(`Variation Compare-at Price GH₵${numeric.toFixed(2)}`);
+              parts.push(`Variation Compare-at Price ${currency}${numeric.toFixed(2)}`);
             }
           }
 
@@ -591,8 +591,8 @@ function ProductEditorForm({
   }, [variationModal, variationDeleteTarget]);
 
   const variationSummary = useMemo(
-    () => summarizeVariationGroups(formData.variationGroups),
-    [formData.variationGroups],
+    () => summarizeVariationGroups(formData.variationGroups, formData.pricingCurrency),
+    [formData.variationGroups, formData.pricingCurrency],
   );
   const categoryOptions = useMemo(
     () =>
@@ -644,6 +644,12 @@ function ProductEditorForm({
   const previewGhsPrice = Number.isFinite(previewCnyPrice) && Number.isFinite(activePricingRate) && activePricingRate > 0
     ? (Math.round((previewCnyPrice * activePricingRate + Number.EPSILON) * 100) / 100).toFixed(2)
     : "";
+  const previewVariationGhs = (value) => {
+    const amount = Number(value);
+    return formData.pricingCurrency === "CNY" && Number.isFinite(amount) && Number.isFinite(activePricingRate) && activePricingRate > 0
+      ? (Math.round((amount * activePricingRate + Number.EPSILON) * 100) / 100).toFixed(2)
+      : "";
+  };
 
   const handleApplyAiDraft = (draft) => {
     const suggestedGroups = (Array.isArray(draft?.variationSuggestions) ? draft.variationSuggestions : [])
@@ -1673,7 +1679,7 @@ function ProductEditorForm({
                           </label>
 
                           <label className="admin-product-form__variation-inline-field">
-                            <span>Variation Compare-at Price (GH₵)</span>
+                            <span>Variation Compare-at Price ({formData.pricingCurrency})</span>
                             <input
                               type="number"
                               min="0"
@@ -1818,8 +1824,10 @@ function ProductEditorForm({
                       <strong>{combination.selectedOptions.map((option) => option.label || option.value).join(" / ")}</strong>
                       <span className={`admin-product-form__variation-status${combination.isActive ? " is-active" : ""}`}>{combination.isActive ? "Ready to sell" : "Not for sale"}</span>
                       {combination.isActive ? <>
-                      <label className="admin-product-form__variation-inline-field"><span>Price (GH₵)</span><input type="number" min="0" step="0.01" value={combination.price} onChange={(event) => updateVariationCombination(combination.combinationKey, "price", event.target.value)} /></label>
-                      <label className="admin-product-form__variation-inline-field"><span>Compare-at</span><input type="number" min="0" step="0.01" value={combination.compareAt} onChange={(event) => updateVariationCombination(combination.combinationKey, "compareAt", event.target.value)} /></label>
+                      <label className="admin-product-form__variation-inline-field"><span>Price ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={combination.price} onChange={(event) => updateVariationCombination(combination.combinationKey, "price", event.target.value)} /></label>
+                      {formData.pricingCurrency === "CNY" && previewVariationGhs(combination.price) ? <small className="admin-product-form__hint">Converted selling price: GH₵{previewVariationGhs(combination.price)}</small> : null}
+                      <label className="admin-product-form__variation-inline-field"><span>Compare-at ({formData.pricingCurrency})</span><input type="number" min="0" step="0.01" value={combination.compareAt} onChange={(event) => updateVariationCombination(combination.combinationKey, "compareAt", event.target.value)} /></label>
+                      {formData.pricingCurrency === "CNY" && previewVariationGhs(combination.compareAt) ? <small className="admin-product-form__hint">Converted compare-at: GH₵{previewVariationGhs(combination.compareAt)}</small> : null}
                       <label className="admin-product-form__variation-inline-field"><span>SKU</span><input type="text" value={combination.sku} onChange={(event) => updateVariationCombination(combination.combinationKey, "sku", event.target.value)} /></label>
                       <label className="admin-product-form__variation-inline-field"><span>Stock Quantity</span><input type="number" min="0" step="1" value={combination.stockQuantity} onChange={(event) => updateVariationCombination(combination.combinationKey, "stockQuantity", event.target.value)} placeholder="Optional" /></label>
                       <div className="admin-product-form__variation-combination-media">
@@ -2019,7 +2027,7 @@ function ProductEditorForm({
                           />
                         </label>
                         <label className="admin-product-form__variation-inline-field">
-                          <span>Variation Compare-at Price</span>
+                          <span>Variation Compare-at Price ({formData.pricingCurrency})</span>
                           <input
                             type="number"
                             min="0"
