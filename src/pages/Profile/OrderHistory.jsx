@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import ProfileSectionShell from "./ProfileSectionShell";
 import { loadSessionUser } from "../register/authStorage";
 import {
@@ -69,6 +69,11 @@ function OrderHistory({ orders = [], authUser = null }) {
   const sessionUser = authUser ?? loadSessionUser();
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [activeOrderId, setActiveOrderId] = useState(null);
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [page, setPage] = useState(1);
 
   const visibleOrders = orders
     .filter((order) => {
@@ -77,27 +82,22 @@ function OrderHistory({ orders = [], authUser = null }) {
     .slice()
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-  const filteredOrders =
-    selectedFilter === "all"
-      ? visibleOrders
-      : visibleOrders.filter((order) =>
-          selectedFilter === "delivered"
-            ? isDeliveredOrder(order)
-            : isInTransitOrder(order),
-        );
-
-  useEffect(() => {
-    const firstOrderId = filteredOrders[0]?.id ?? null;
-
-    if (!firstOrderId) {
-      setActiveOrderId(null);
-      return;
-    }
-
-    if (!filteredOrders.some((order) => order.id === activeOrderId)) {
-      setActiveOrderId(firstOrderId);
-    }
-  }, [filteredOrders, activeOrderId]);
+  const filteredOrders = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const filtered = visibleOrders.filter((order) => {
+      const haystack = [order.orderNumber, ...(Array.isArray(order.items) ? order.items : []).map((item) => item.name)].join(" ").toLowerCase();
+      const date = String(order.createdAt || "").slice(0, 10);
+      const statusMatch = selectedFilter === "all" || (selectedFilter === "delivered" ? isDeliveredOrder(order) : isInTransitOrder(order));
+      return statusMatch && (!query || haystack.includes(query)) && (!from || date >= from) && (!to || date <= to);
+    });
+    return filtered.sort((left, right) => {
+      const difference = new Date(left.createdAt || 0) - new Date(right.createdAt || 0);
+      return sort === "oldest" ? difference : -difference;
+    });
+  }, [visibleOrders, selectedFilter, search, from, to, sort]);
+  const pageCount = Math.max(Math.ceil(filteredOrders.length / 10), 1);
+  const currentPage = Math.min(page, pageCount);
+  const pageOrders = filteredOrders.slice((currentPage - 1) * 10, currentPage * 10);
 
   const summary = {
     total: visibleOrders.length,
@@ -237,11 +237,15 @@ function OrderHistory({ orders = [], authUser = null }) {
                   ).map((item) => (
                     <li className="orders-item" key={item.key}>
                       <div className="orders-item__media">
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className={item.imageClassName ?? ""}
-                        />
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className={item.imageClassName ?? ""}
+                          />
+                        ) : (
+                          <span aria-hidden="true">N</span>
+                        )}
                       </div>
 
                       <div className="orders-item__details">
@@ -337,9 +341,16 @@ function OrderHistory({ orders = [], authUser = null }) {
           })}
         </div>
 
-        {filteredOrders.length > 0 ? (
+        <div className="profile-order-filters profile-order-filters--history" aria-label="Order history filters">
+          <label className="profile-order-filters__search"><span>Search orders</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Order reference or product" /></label>
+          <label><span>From</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label><span>To</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+          <label><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+        </div>
+
+        {pageOrders.length > 0 ? (
           <div className="orders-list">
-            {filteredOrders.map((order) => {
+            {pageOrders.map((order) => {
               const isActive = activeOrderId === order.id;
               const delivered = isDeliveredOrder(order);
               const items = Array.isArray(order.items) ? order.items : [];
@@ -425,11 +436,15 @@ function OrderHistory({ orders = [], authUser = null }) {
                         {items.map((item) => (
                           <li className="orders-item" key={item.key}>
                             <div className="orders-item__media">
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                className={item.imageClassName ?? ""}
-                              />
+                              {item.image ? (
+                                <img
+                                  src={item.image}
+                                  alt={item.name}
+                                  className={item.imageClassName ?? ""}
+                                />
+                              ) : (
+                                <span aria-hidden="true">N</span>
+                              )}
                             </div>
 
                             <div className="orders-item__details">
@@ -483,6 +498,7 @@ function OrderHistory({ orders = [], authUser = null }) {
             </p>
           </div>
         )}
+        {filteredOrders.length > 10 ? <div className="profile-pagination"><span>Page {currentPage} of {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1}>Previous</button><button type="button" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={currentPage === pageCount}>Next</button></div> : null}
       </section>
     </ProfileSectionShell>
   );

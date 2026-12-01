@@ -4,7 +4,7 @@ import ProfileSectionShell from "./ProfileSectionShell";
 import { supabase } from "../../lib/supabaseClient";
 import { getNotificationsForUser } from "./notificationsStorage";
 import { isOwnedOrder } from "./ordersStorage";
-import { SHIPMENT_STEPS, useShipmentBatches } from "../../shared/shipmentStorage";
+import { useCustomerShipmentTracks } from "../../shared/shipmentStorage";
 import ShipmentTrack from "../../shared/ShipmentTrack";
 
 function formatDate(value) {
@@ -67,28 +67,20 @@ function Dashboard({
         )
     : [];
   const visibleNotifications = getNotificationsForUser(notifications, sessionUser);
-  const { primaryShipment: activeShipment } = useShipmentBatches({
-    orders: visibleOrders,
-  });
-  const hasShipmentTracking = Boolean(activeShipment);
+  const {
+    tracks: shipmentTracks,
+    loading: shipmentsLoading,
+    error: shipmentsError,
+  } = useCustomerShipmentTracks();
+  const hasShipmentTracking = shipmentTracks.length > 0;
 
   const activeOrders = visibleOrders.filter(
     (order) => order.status !== "delivered",
   ).length;
-  const shipments = activeShipment ? 1 : 0;
+  const shipments = shipmentTracks.length;
   const paymentCount = visibleOrders.length;
   const recentOrders = visibleOrders.slice(0, 3);
   const recentNotifications = visibleNotifications.slice(0, 3);
-  const latestOrder = visibleOrders[0] ?? null;
-  const currentMilestone = activeShipment
-    ? `${activeShipment.batchNumber} · ${activeShipment.stepLabel}`
-    : "Awaiting your first tracked shipment";
-  const shipmentSteps =
-    activeShipment?.stepStates ??
-    SHIPMENT_STEPS.map((step) => ({
-      ...step,
-      state: "pending",
-    }));
 
   const stats = [
     {
@@ -140,16 +132,25 @@ function Dashboard({
             <Link to="/profile/shipments">View tracking</Link>
           </div>
 
-          {hasShipmentTracking ? (
-            <div className="dashboard-progress" aria-label="Shipment progress">
-              <div className="dashboard-progress__meta">
-                <div>
-                  <strong>{currentMilestone}</strong>
-                  <span>Your latest admin-tracked shipment is being shown here.</span>
-                </div>
-              </div>
-
-              <ShipmentTrack stepStates={shipmentSteps} />
+          {shipmentsLoading ? (
+            <div className="dashboard-empty"><p>Loading shipment progress...</p><span>We are fetching your latest tracked shipments.</span></div>
+          ) : shipmentsError ? (
+            <div className="dashboard-empty"><p>Unable to load shipment progress.</p><span>{shipmentsError}</span></div>
+          ) : hasShipmentTracking ? (
+            <div className="dashboard-shipment-list" aria-label="Shipment progress">
+              {shipmentTracks.slice(0, 2).map((track) => (
+                <article className="dashboard-progress" key={track.id}>
+                  <div className="dashboard-progress__meta">
+                    <div>
+                      <strong>{track.batchNumber} - {track.shippingMethodLabel}</strong>
+                      <span>{track.currentStatusLabel} - {track.orderCount} linked order{track.orderCount === 1 ? "" : "s"}</span>
+                    </div>
+                    <span>{track.progressPercent}%</span>
+                  </div>
+                  <ShipmentTrack stepStates={track.stepStates} />
+                </article>
+              ))}
+              {shipmentTracks.length > 2 ? <Link className="dashboard-shipment-list__more" to="/profile/shipments">View all {shipmentTracks.length} shipment tracks</Link> : null}
             </div>
           ) : (
             <div className="dashboard-empty">

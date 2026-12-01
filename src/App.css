@@ -9705,6 +9705,344 @@ body[data-theme="dark"] .location-picker__selected {
   }
 }
 
+/* Customer profile visual system and compact order controls. */
+.profile-page {
+  --profile-primary: #2563eb;
+  --profile-primary-hover: #1d4ed8;
+  --profile-primary-soft: #eff6ff;
+  --profile-primary-border: #dbeafe;
+  --profile-ink: #0f172a;
+  --profile-muted: #64748b;
+  --profile-border: #e2e8f0;
+  background: #f8fafc;
+  color: var(--profile-ink);
+  overflow-x: clip;
+}
+
+.profile-page,
+.profile-page * {
+  box-sizing: border-box;
+}
+
+.profile-page .profile-hero,
+.profile-page .profile-sidebar,
+.profile-page .profile-section,
+.profile-page .orders-panel,
+.profile-page .orders-summary__card,
+.profile-page .address-card,
+.profile-page .addresses-panel,
+.profile-page .payment-summary,
+.profile-page .invoice-summary,
+.profile-page .shipment-panel {
+  border-color: var(--profile-border);
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.profile-page .profile-hero p,
+.profile-page .profile-sidebar__header p,
+.profile-page .profile-section__eyebrow,
+.profile-page .orders-summary__label,
+.profile-page .orders-panel__eyebrow,
+.profile-page .orders-card__header p,
+.profile-page .orders-card__meta span,
+.profile-page .orders-card__totals span,
+.profile-page .orders-panel__header span,
+.profile-page .orders-card__details-header span,
+.profile-page .shipment-panel__header > span,
+.profile-page .shipment-card__header p,
+.profile-page .shipment-stat span,
+.profile-page .invoice-search,
+.profile-page .addresses-summary__label,
+.profile-page .addresses-panel__eyebrow {
+  color: var(--profile-primary);
+}
+
+.profile-page .profile-sidebar__link:hover,
+.profile-page .profile-sidebar__link.is-active,
+.profile-page .profile-sidebar__link.is-active:hover {
+  color: var(--profile-primary);
+  background: var(--profile-primary-soft);
+}
+
+.profile-page .profile-sidebar__link.is-active {
+  box-shadow: inset 0 0 0 1px var(--profile-primary-border);
+}
+
+.profile-page .orders-card,
+.profile-page .orders-card__details,
+.profile-page .orders-item,
+.profile-page .shipment-card,
+.profile-page .shipment-stat,
+.profile-page .addresses-summary__card {
+  border-color: var(--profile-border);
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.profile-page .orders-card.is-active,
+.profile-page .address-card.is-default {
+  border-color: var(--profile-primary-border);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.07);
+}
+
+.profile-page .orders-card__button--primary,
+.profile-page .orders-card__button:not(.orders-card__button--ghost),
+.profile-page .orders-empty__button,
+.profile-page .shipment-card__button,
+.profile-page .addresses-toolbar__button,
+.profile-page .addresses-empty__button,
+.profile-page .addresses-footer__button,
+.profile-page .address-modal__button--primary {
+  background: var(--profile-primary);
+}
+
+.profile-page .orders-card__button--primary:hover,
+.profile-page .orders-card__button:not(.orders-card__button--ghost):hover,
+.profile-page .orders-empty__button:hover,
+.profile-page .shipment-card__button:hover,
+.profile-page .addresses-toolbar__button:hover,
+.profile-page .addresses-empty__button:hover,
+.profile-page .addresses-footer__button:hover,
+.profile-page .address-modal__button--primary:hover {
+  background: var(--profile-primary-hover);
+}
+
+.profile-page .orders-card__button--ghost {
+  background: var(--profile-primary-soft);
+  color: var(--profile-primary-hover);
+}
+
+.profile-order-filters {
+  display: grid;
+  grid-template-columns: minmax(14rem, 2fr) repeat(5, minmax(8rem, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--profile-border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.profile-order-filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.profile-order-filters label span {
+  color: var(--profile-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.profile-order-filters input,
+.profile-order-filters select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--profile-ink);
+  font: inherit;
+}
+
+.profile-order-filters input:focus,
+.profile-order-filters select:focus {
+  outline: 0;
+  border-color: var(--profile-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.profile-order-filters__search {
+  grid-column: span 2;
+}
+
+.orders-card__compact-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(6rem, 0.7fr));
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.orders-card__compact-summary > div:not(.orders-card__product-summary) {
+  display: grid;
+  gap: 3px;
+}
+
+.orders-card__compact-summary span,
+.orders-card__compact-summary small,
+.orders-card__shipment-line span,
+.orders-card__shipment-line small {
+  color: var(--profile-muted);
+  font-size: 0.82rem;
+}
+
+.orders-card__product-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.orders-card__product-summary img,
+.orders-card__product-summary > span {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--profile-primary-soft);
+  color: var(--profile-primary);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+}
+
+.orders-card__product-summary div {
+  min-width: 0;
+}
+
+.orders-card__product-summary strong,
+.orders-card__product-summary small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-card__shipment-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--profile-border);
+}
+
+.orders-card__shipment-line strong {
+  color: var(--profile-primary-hover);
+}
+
+.orders-card__pending {
+  align-self: center;
+  color: #a16207;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.orders-card__arrival {
+  margin: 14px 0 0;
+  color: var(--profile-muted);
+  font-size: 0.88rem;
+}
+
+.profile-inline-error {
+  margin: 12px 0;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.profile-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.profile-pagination span {
+  margin-right: auto;
+  color: var(--profile-muted);
+  font-size: 0.88rem;
+}
+
+.profile-pagination button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--profile-primary-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--profile-primary-hover);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.profile-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.dashboard-shipment-list {
+  display: grid;
+  gap: 12px;
+}
+
+.dashboard-shipment-list__more {
+  color: #2563eb;
+  font-weight: 800;
+}
+
+@media (max-width: 900px) {
+  .profile-order-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .profile-order-filters__search { grid-column: 1 / -1; }
+}
+
+@media (max-width: 640px) {
+  .profile-page .profile-section { padding: 1rem; }
+  .profile-order-filters { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .profile-order-filters__search { grid-column: 1 / -1; }
+  .orders-card__compact-summary { grid-template-columns: 1fr 1fr; }
+  .orders-card__product-summary { grid-column: 1 / -1; }
+  .profile-pagination { flex-wrap: wrap; }
+  .profile-pagination span { width: 100%; }
+  .profile-pagination button { flex: 1 1 8rem; }
+}
+
+body[data-theme="dark"] .profile-page {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+body[data-theme="dark"] .profile-page .profile-hero,
+body[data-theme="dark"] .profile-page .profile-sidebar,
+body[data-theme="dark"] .profile-page .profile-section,
+body[data-theme="dark"] .profile-page .orders-panel,
+body[data-theme="dark"] .profile-page .orders-summary__card,
+body[data-theme="dark"] .profile-page .orders-card,
+body[data-theme="dark"] .profile-page .orders-card__details,
+body[data-theme="dark"] .profile-page .orders-item,
+body[data-theme="dark"] .profile-page .shipment-panel,
+body[data-theme="dark"] .profile-page .shipment-card,
+body[data-theme="dark"] .profile-page .profile-order-filters {
+  border-color: #334155;
+  background: #111827;
+  color: #e2e8f0;
+}
+
+body[data-theme="dark"] .profile-page .profile-order-filters input,
+body[data-theme="dark"] .profile-page .profile-order-filters select,
+body[data-theme="dark"] .profile-page .profile-pagination button {
+  border-color: #475569;
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+body[data-theme="dark"] .profile-page .orders-card__compact-summary span,
+body[data-theme="dark"] .profile-page .orders-card__compact-summary small,
+body[data-theme="dark"] .profile-page .orders-card__shipment-line span,
+body[data-theme="dark"] .profile-page .orders-card__shipment-line small,
+body[data-theme="dark"] .profile-page .orders-card__arrival,
+body[data-theme="dark"] .profile-page .profile-pagination span {
+  color: #94a3b8;
+}
+
 .admin-shipment-adjustment-preview {
   display: grid;
   gap: 8px;
@@ -38626,4 +38964,53 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
   .admin-exchange-rates__card,
   .admin-exchange-rates__summary-card,
   .admin-exchange-rates__loading-card { padding: 20px; }
+}
+
+/* Keep customer-only accents blue while retaining semantic success/error colors. */
+.profile-page .dashboard-panel__header a,
+.profile-page .dashboard-panel__header span,
+.profile-page .dashboard-notification-link,
+.profile-page .dashboard-action,
+.profile-page .dashboard-progress__step.active,
+.profile-page .shipment-card__header > span,
+.profile-page .shipment-card__header span,
+.profile-page .shipment-card__bar span,
+.profile-page .shipment-card__link,
+.profile-page .notifications-filter:hover,
+.profile-page .notifications-filter.is-active,
+.profile-page .notifications-filter.is-active span,
+.profile-page .invoice-actions button.is-secondary {
+  color: var(--profile-primary) !important;
+}
+
+.profile-page .dashboard-stat {
+  color: var(--profile-ink);
+  text-decoration: none;
+}
+
+.profile-page .dashboard-notification-link,
+.profile-page .dashboard-action,
+.profile-page .shipment-card__link {
+  background: var(--profile-primary);
+  color: #ffffff;
+}
+
+.profile-page .dashboard-progress__fill,
+.profile-page .shipment-card__bar span {
+  background: var(--profile-primary);
+  box-shadow: 0 8px 16px rgba(37, 99, 235, 0.18);
+}
+
+.profile-page .dashboard-progress__step.active,
+.profile-page .notifications-filter.is-active {
+  border-color: var(--profile-primary-border);
+  background: var(--profile-primary-soft);
+}
+
+.profile-page .notifications-filter.is-active span {
+  background: var(--profile-primary-border);
+}
+
+.profile-page .address-modal__check input {
+  accent-color: var(--profile-primary);
 }
