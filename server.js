@@ -22,6 +22,7 @@ import {
 } from "./server/services/accountSetupEmail.js";
 import { validateReconciliationState } from "./server/services/paymentReconciliationState.js";
 import { buildAdminPaymentSummary } from "./server/services/adminPaymentSummary.js";
+import { prepareVariationCombinationsForPricing } from "./server/services/variationPricingPayload.js";
 import {
   evaluateShippingNoticeEligibility,
   summarizeShippingNoticeResults,
@@ -1987,6 +1988,25 @@ async function handleAdminExchangeRateHistory(req, res) {
   return sendJson(res, 200, { ok: true, history: Array.isArray(data) ? data : [] });
 }
 
+async function handleAdminProductPricing(req, res, productId) {
+  const admin = await getActiveAdminForRequest(req);
+  if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: admin.message });
+  if (req.method !== "GET") return sendJson(res, 405, { ok: false, message: "Method Not Allowed" });
+
+  const id = clean(productId);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return sendJson(res, 400, { ok: false, message: "A valid product is required." });
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("product_pricing_metadata")
+    .select("product_id,pricing_currency,original_cny_price,original_cny_compare_at,applied_exchange_rate,applied_rate_source,exchange_rate_version,variant_cny_prices,updated_at")
+    .eq("product_id", id)
+    .maybeSingle();
+  if (error) return sendJson(res, 503, { ok: false, message: "Unable to load product pricing metadata." });
+  return sendJson(res, 200, { ok: true, pricing: data || null });
+}
+
 function finiteNonNegativeAmount(value) {
   const amount = Number(value);
   return Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000_000 ? amount : null;
@@ -2018,15 +2038,16 @@ async function handleAdminPricedProduct(req, res) {
       if (!clean(combination.combinationKey ?? combination.combination_key) || price == null || (compareAtInput != null && compareAt == null) || (compareAt != null && compareAt < price)) return sendJson(res, 400, { ok: false, message: "Enter valid GHS prices for every active variation." });
       ghsVariations.push({ ...combination, price, compareAt });
     }
+    const pricingVariations = prepareVariationCombinationsForPricing(ghsVariations);
     const serverProduct = { ...product, price: ghsPrice, compareAt: ghsCompareAt };
     for (const key of ["pricingCurrency", "pricing_currency", "originalCnyPrice", "original_cny_price", "originalCnyCompareAt", "original_cny_compare_at"]) delete serverProduct[key];
     const { data, error } = await supabaseAdmin.rpc("save_priced_product_bundle", {
-      payload: { ...body, product: serverProduct, variation_combinations: ghsVariations },
+      payload: { ...body, product: serverProduct, variation_combinations: pricingVariations },
       pricing_metadata: { product_id: product.id || null, pricing_currency: "GHS", variant_cny_prices: {}, updated_by: admin.user.id },
       p_administrator_id: admin.user.id,
     });
     if (error || !data?.product?.id) return sendJson(res, 400, { ok: false, message: error?.message || "Unable to save the product." });
-    return sendJson(res, 200, { ok: true, data });
+    return sendJson(res, 200, { ok: true, data: { ...data, variationCombinationsSaved: true } });
   }
   const settingsResult = await loadExchangeRateSettings();
   if (!settingsResult.ok) return sendJson(res, 503, settingsResult);
@@ -2059,8 +2080,9 @@ async function handleAdminPricedProduct(req, res) {
   }
   const serverProduct = { ...product, price: convertedPrice, compareAt: convertedCompareAt };
   for (const key of ["pricingCurrency", "pricing_currency", "originalCnyPrice", "original_cny_price", "originalCnyCompareAt", "original_cny_compare_at"]) delete serverProduct[key];
+  const pricingVariations = prepareVariationCombinationsForPricing(convertedVariationCombinations);
   const { data, error } = await supabaseAdmin.rpc("save_priced_product_bundle", {
-    payload: { ...body, product: serverProduct, variation_combinations: convertedVariationCombinations },
+    payload: { ...body, product: serverProduct, variation_combinations: pricingVariations },
     pricing_metadata: {
       product_id: product.id || null,
       pricing_currency: "CNY",
@@ -2076,7 +2098,7 @@ async function handleAdminPricedProduct(req, res) {
     p_administrator_id: admin.user.id,
   });
   if (error || !data?.product?.id) return sendJson(res, 400, { ok: false, message: error?.message || "Unable to save the converted product." });
-  return sendJson(res, 200, { ok: true, data: { ...data, convertedVariationCombinations, pricing: { originalCnyPrice, appliedRate: activeRate.rate, source: activeRate.source, convertedPrice } } });
+  return sendJson(res, 200, { ok: true, data: { ...data, convertedVariationCombinations, variationCombinationsSaved: true, pricing: { originalCnyPrice, appliedRate: activeRate.rate, source: activeRate.source, convertedPrice } } });
 }
 
 function getRepricingPreviewSecret() { return clean(process.env.SUPABASE_SERVICE_ROLE_KEY); }
@@ -9981,6 +10003,12 @@ export function createHttpServer() {
 
   if (pathname === "/api/admin/exchange-rates/history" && req.method === "GET") {
     await handleAdminExchangeRateHistory(req, res);
+    return;
+  }
+
+  const productPricingMatch = pathname.match(/^\/api\/admin\/products\/([^/]+)\/pricing$/);
+  if (productPricingMatch && req.method === "GET") {
+    await handleAdminProductPricing(req, res, decodeURIComponent(productPricingMatch[1]));
     return;
   }
 

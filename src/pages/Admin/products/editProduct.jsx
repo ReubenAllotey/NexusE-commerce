@@ -31,12 +31,26 @@ function EditProduct() {
         const payload = await response.json().catch(() => ({}));
         const pricing = payload?.pricing;
         if (!cancelled && pricing?.pricing_currency === "CNY") {
+          const variantPrices = pricing.variant_cny_prices && typeof pricing.variant_cny_prices === "object"
+            ? pricing.variant_cny_prices
+            : {};
           setEditorProduct({
             ...product,
             pricingCurrency: "CNY",
             originalCnyPrice: pricing.original_cny_price,
             originalCnyCompareAt: pricing.original_cny_compare_at,
             appliedExchangeRate: pricing.applied_exchange_rate,
+            variationCombinations: (product.variationCombinations ?? []).map((combination) => {
+              const variant = variantPrices[combination.combinationKey ?? combination.combination_key];
+              if (!variant || typeof variant !== "object") return combination;
+              return {
+                ...combination,
+                price: variant.price ?? combination.price,
+                compareAt: Object.prototype.hasOwnProperty.call(variant, "compareAt")
+                  ? variant.compareAt
+                  : combination.compareAt,
+              };
+            }),
           });
           return;
         }

@@ -1983,7 +1983,7 @@ export async function saveProductBundle(payload = {}) {
     return result;
   }
 
-  if (Array.isArray(normalizedPayload.variationCombinations)) {
+  if (Array.isArray(normalizedPayload.variationCombinations) && result?.data?.variationCombinationsSaved !== true) {
     const combinationsToSave = Array.isArray(result?.data?.convertedVariationCombinations)
       ? result.data.convertedVariationCombinations
       : normalizedPayload.variationCombinations;

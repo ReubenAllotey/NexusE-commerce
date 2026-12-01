@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { prepareVariationCombinationsForPricing } from "./services/variationPricingPayload.js";
 
 const migration = fs.readFileSync(new URL("../supabase/migrations/20261125_0063_currency_exchange_pricing.sql", import.meta.url), "utf8");
 const authorizationFixMigration = fs.readFileSync(new URL("../supabase/migrations/20261126_0064_currency_pricing_authorization_fix.sql", import.meta.url), "utf8");
 const server = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
 const editor = fs.readFileSync(new URL("../src/pages/Admin/products/ProductEditorForm.jsx", import.meta.url), "utf8");
 const exchangeRatesPage = fs.readFileSync(new URL("../src/pages/Admin/exchangeRates/exchangeRates.jsx", import.meta.url), "utf8");
+const productData = fs.readFileSync(new URL("../src/pages/Products/productData.js", import.meta.url), "utf8");
+const editProduct = fs.readFileSync(new URL("../src/pages/Admin/products/editProduct.jsx", import.meta.url), "utf8");
+const variationPricingPayload = fs.readFileSync(new URL("../server/services/variationPricingPayload.js", import.meta.url), "utf8");
 
 test("currency pricing migration keeps private tables service-role-only", () => {
   for (const table of ["exchange_rate_settings", "exchange_rate_history", "exchange_rate_refresh_leases", "product_pricing_metadata", "product_repricing_history", "product_repricing_operations"]) {
@@ -78,7 +82,7 @@ test("currency endpoints require active admins and save CNY through server conve
   assert.match(server, /convertCnyToGhs\(originalCnyPrice, activeRate\.rate\)/);
   assert.match(server, /save_priced_product_bundle/);
   assert.match(server, /p_administrator_id: admin\.user\.id/);
-  assert.match(server, /variation_combinations: convertedVariationCombinations/);
+  assert.match(server, /variation_combinations: pricingVariations/);
   assert.match(server, /if \(pricingCurrency === "GHS"\)/);
   assert.match(server, /pricing_currency: "GHS"/);
   assert.match(server, /pricing_metadata: \{ product_id: product\.id \|\| null, pricing_currency: "GHS"/);
@@ -139,4 +143,38 @@ test("product editor exposes CNY and GHS pricing explicitly", () => {
   assert.match(editor, /value=\{formData\.pricingCurrency\}/);
   assert.match(editor, /originalCnyPrice/);
   assert.match(editor, /Preview at current active rate/);
+});
+
+test("pricing saves resolve recreated variation options by value and avoid a second write", () => {
+  assert.match(variationPricingPayload, /optionId: undefined/);
+  assert.match(variationPricingPayload, /groupName/);
+  assert.match(server, /prepareVariationCombinationsForPricing\(ghsVariations\)/);
+  assert.match(server, /prepareVariationCombinationsForPricing\(convertedVariationCombinations\)/);
+  assert.match(server, /variationCombinationsSaved: true/);
+  assert.match(productData, /variationCombinationsSaved !== true/);
+});
+
+test("pricing payload strips stale editor IDs without losing option values", () => {
+  const [prepared] = prepareVariationCombinationsForPricing([{
+    combinationKey: "size=s::color=black",
+    price: 12.5,
+    selectedOptions: [
+      { groupId: "temp-group", optionId: "temp-option", groupName: "Size", value: "s", label: "Small" },
+      { group_id: "old-group", option_id: "old-option", group_name: "Color", option_value: "black", option_label: "Black" },
+    ],
+  }]);
+  const serialized = JSON.parse(JSON.stringify(prepared));
+  assert.deepEqual(serialized.selectedOptions, [
+    { groupName: "Size", value: "s", label: "Small" },
+    { group_name: "Color", option_value: "black", option_label: "Black", groupName: "Color", value: "black", label: "Black" },
+  ]);
+  assert.equal(serialized.price, 12.5);
+});
+
+test("CNY edits load private variation prices without changing legacy GHS records", () => {
+  assert.match(server, /product_pricing_metadata/);
+  assert.match(server, /handleAdminProductPricing/);
+  assert.match(server, /productPricingMatch = pathname\.match/);
+  assert.match(editProduct, /variant_cny_prices/);
+  assert.match(editProduct, /Object\.prototype\.hasOwnProperty\.call\(variant, "compareAt"\)/);
 });
