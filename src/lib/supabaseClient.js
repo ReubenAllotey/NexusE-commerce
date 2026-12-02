@@ -23,6 +23,67 @@ function normalizeSupabaseBaseUrl(value) {
 const supabaseUrl = normalizeSupabaseBaseUrl(import.meta.env.VITE_SUPABASE_URL);
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const hasSupabaseConfig = Boolean(supabaseUrl && supabaseAnonKey);
+const REMEMBER_SESSION_KEY = "nexus.rememberSession";
+
+function getBrowserStorage(name) {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  try {
+    return window[name];
+  } catch {
+    return null;
+  }
+}
+
+function shouldRememberSession() {
+  return getBrowserStorage("localStorage")?.getItem(REMEMBER_SESSION_KEY) !== "false";
+}
+
+const authStorage = {
+  getItem(key) {
+    const local = getBrowserStorage("localStorage");
+    const session = getBrowserStorage("sessionStorage");
+    return shouldRememberSession()
+      ? local?.getItem(key) ?? session?.getItem(key) ?? null
+      : session?.getItem(key) ?? null;
+  },
+  setItem(key, value) {
+    const local = getBrowserStorage("localStorage");
+    const session = getBrowserStorage("sessionStorage");
+    const target = shouldRememberSession() ? local : session;
+    const other = shouldRememberSession() ? session : local;
+    target?.setItem(key, value);
+    other?.removeItem(key);
+  },
+  removeItem(key) {
+    getBrowserStorage("localStorage")?.removeItem(key);
+    getBrowserStorage("sessionStorage")?.removeItem(key);
+  },
+};
+
+export function loadRememberSession() {
+  return shouldRememberSession();
+}
+
+export function setRememberSession(remember) {
+  const local = getBrowserStorage("localStorage");
+  const session = getBrowserStorage("sessionStorage");
+  local?.setItem(REMEMBER_SESSION_KEY, remember ? "true" : "false");
+
+  if (!remember && local && session) {
+    for (let index = 0; index < local.length; index += 1) {
+      const key = local.key(index);
+      if (key?.startsWith("sb-") && key.endsWith("-auth-token")) {
+        const value = local.getItem(key);
+        if (value) session.setItem(key, value);
+        local.removeItem(key);
+        index -= 1;
+      }
+    }
+  }
+}
 
 function createMissingSupabaseQuery(error) {
   const terminalResult = () => Promise.resolve({ data: null, error });
@@ -114,6 +175,7 @@ function createMissingSupabaseClient() {
         },
       }),
       signInWithPassword: async () => ({ data: null, error }),
+      signInWithOAuth: async () => ({ data: { provider: null, url: null }, error }),
       signOut: async () => ({ error }),
       signUp: async () => ({ data: null, error }),
       updateUser: async () => ({ data: { user: null }, error }),
@@ -128,6 +190,7 @@ export const supabase = hasSupabaseConfig
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storage: authStorage,
       },
     })
   : createMissingSupabaseClient();
