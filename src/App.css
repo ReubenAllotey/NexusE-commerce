@@ -26792,7 +26792,7 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 .auth-page.auth-page--login,
 .auth-page.auth-page--signup {
   min-height: 100vh;
-  padding: 1.4rem;
+  padding: max(1.4rem, env(safe-area-inset-top)) max(1.4rem, env(safe-area-inset-right)) max(1.4rem, env(safe-area-inset-bottom));
   display: grid;
   place-items: center;
   background:
@@ -27013,6 +27013,8 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   background: #f8fafc;
   color: #111827;
   outline: none;
+  box-sizing: border-box;
+  font-size: 1rem;
 }
 
 .auth-page .auth-form input:focus {
@@ -27071,6 +27073,7 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   gap: 1rem;
   color: #475569;
   font-size: 0.85rem;
+  flex-wrap: wrap;
 }
 
 .auth-page .auth-form__row a {
@@ -27190,8 +27193,8 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   display: block;
 }
 
-.auth-page .auth-social__button--facebook {
-  color: #1877f2;
+.auth-page .auth-social__button--google {
+  width: 100%;
 }
 
 .auth-page.auth-page--signup .auth-panel--form {
@@ -27368,7 +27371,7 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 @media (max-width: 540px) {
   .auth-page.auth-page--login,
   .auth-page.auth-page--signup {
-    padding: 0.85rem;
+    padding: max(0.85rem, env(safe-area-inset-top)) max(0.85rem, env(safe-area-inset-right)) max(0.85rem, env(safe-area-inset-bottom));
   }
 
   .auth-page .auth-shell {
@@ -27400,13 +27403,22 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   }
 
   .auth-page .auth-form__row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.65rem;
+    justify-content: space-between;
+    gap: 0.55rem 0.8rem;
   }
 
   .auth-page .auth-social__buttons {
     grid-template-columns: 1fr;
+  }
+
+  .auth-page .auth-form__check {
+    min-height: 2.5rem;
+    padding: 0.4rem 0;
+  }
+
+  .auth-page .auth-form__check input {
+    width: 1rem;
+    height: 1rem;
   }
 
   .auth-page .auth-verification__panel {
@@ -27454,6 +27466,13 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 
   .auth-page .auth-verification__back-link {
     font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .auth-page .auth-form__row {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 

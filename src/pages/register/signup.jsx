@@ -2,10 +2,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { saveSessionUser } from "./authStorage";
+import {
+  consumeOAuthReturnContext,
+  getOAuthError,
+  getOAuthRedirectUrl,
+  loadOAuthProfile,
+  saveOAuthReturnContext,
+} from "./oauth";
 
 const VERIFICATION_CODE_LENGTH = 8;
 const VERIFICATION_RESEND_SECONDS = 60;
 const PENDING_VERIFICATION_EMAIL_KEY = "nexus.pendingVerificationEmail";
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M21.3 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h5.2c-.2 1-.9 2.1-1.8 2.7v2.3h2.9c1.7-1.6 3-4 3-6.7Z" fill="#4285F4" />
+      <path d="M12 22c2.5 0 4.6-.8 6.2-2.1l-2.9-2.3c-.8.5-1.8.9-3.3.9-2.6 0-4.8-1.8-5.6-4.2H3.3v2.4A10 10 0 0 0 12 22Z" fill="#34A853" />
+      <path d="M6.4 14.3a6 6 0 0 1 0-4.6V7.3H3.3a10 10 0 0 0 0 9.4l3.1-2.4Z" fill="#FBBC05" />
+      <path d="M12 5.9c1.4 0 2.7.5 3.7 1.4l2.8-2.8A9.9 9.9 0 0 0 12 2 10 10 0 0 0 3.3 7.3l3.1 2.4A6 6 0 0 1 12 5.9Z" fill="#EA4335" />
+    </svg>
+  );
+}
 
 function SparkIcon() {
   return (
@@ -85,6 +103,56 @@ function Signup() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendCountdown, setResendCountdown] = useState(0);
+  const oauthHandledRef = useRef(false);
+  const oauthCallbackError = getOAuthError(location);
+
+  const handleGoogleSignup = async () => {
+    setError("");
+    setIsSubmitting(true);
+    saveOAuthReturnContext(location);
+
+    try {
+      const { error: providerError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: getOAuthRedirectUrl() },
+      });
+
+      if (providerError) throw providerError;
+    } catch (providerError) {
+      setError(providerError.message || "Unable to continue with Google sign-up right now.");
+      setIsSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (oauthCallbackError) {
+      return;
+    }
+
+    if (oauthHandledRef.current || !new URLSearchParams(location.search).has("oauth")) {
+      return;
+    }
+
+    oauthHandledRef.current = true;
+    setIsSubmitting(true);
+    void supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+      try {
+        if (sessionError) throw sessionError;
+        if (!data?.session) throw new Error("Google sign-in did not return an active session.");
+        const profile = await loadOAuthProfile(data.session);
+        saveSessionUser(profile);
+        const context = consumeOAuthReturnContext(location);
+        navigate(context.returnTo || "/profile/dashboard", {
+          replace: true,
+          state: context.returnTo ? context.returnState : undefined,
+        });
+      } catch (oauthRestoreError) {
+        setError(oauthRestoreError.message || "Unable to complete Google sign-in.");
+      } finally {
+        setIsSubmitting(false);
+      }
+    });
+  }, [location, navigate, oauthCallbackError]);
 
   const completeSignupRedirect = () => {
     const requestedReturnTo = String(location.state?.returnTo ?? "");
@@ -534,7 +602,7 @@ function Signup() {
               </div>
             </label>
 
-            {error ? <p className="auth-form__error">{error}</p> : null}
+            {error || oauthCallbackError ? <p className="auth-form__error">{error || oauthCallbackError}</p> : null}
 
             <button
               type="submit"
@@ -543,6 +611,21 @@ function Signup() {
             >
               {isSubmitting ? "Creating account..." : "Create account"}
             </button>
+
+            <div className="auth-social">
+              <div className="auth-social__divider"><span>Or continue with</span></div>
+              <div className="auth-social__buttons">
+                <button
+                  type="button"
+                  className="auth-social__button auth-social__button--google"
+                  onClick={handleGoogleSignup}
+                  disabled={isSubmitting}
+                >
+                  <span className="auth-social__button-icon" aria-hidden="true"><GoogleIcon /></span>
+                  <span>Continue with Google</span>
+                </button>
+              </div>
+            </div>
           </form>
 
           {pendingVerificationEmail ? (

@@ -1,7 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { supabase } from "../../lib/supabaseClient";
+import {
+  loadRememberSession,
+  setRememberSession,
+  supabase,
+} from "../../lib/supabaseClient";
 import { saveSessionUser } from "./authStorage";
+import {
+  consumeOAuthReturnContext,
+  getOAuthError,
+  getOAuthRedirectUrl,
+  loadOAuthProfile,
+  saveOAuthReturnContext,
+} from "./oauth";
 
 function GoogleIcon() {
   return (
@@ -21,17 +32,6 @@ function GoogleIcon() {
       <path
         d="M12 5.9c1.4 0 2.7.5 3.7 1.4l2.8-2.8A9.9 9.9 0 0 0 12 2 10 10 0 0 0 3.3 7.3l3.1 2.4A6 6 0 0 1 12 5.9Z"
         fill="#EA4335"
-      />
-    </svg>
-  );
-}
-
-function FacebookIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M13.5 21v-7h2.4l.4-2.8h-2.8V9.3c0-.8.2-1.4 1.5-1.4h1.5V5.2c-.3 0-1.4-.1-2.6-.1-2.5 0-4.2 1.5-4.2 4.3v1.8H7.4V14h2.3v7h3.8Z"
-        fill="#1877F2"
       />
     </svg>
   );
@@ -61,17 +61,6 @@ function ShieldIcon() {
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 3.8 18 6v5.1c0 4-2.2 6.7-6 9-3.8-2.3-6-5-6-9V6l6-2.2Z" />
       <path d="M9.6 12.2 11 13.6l3.4-3.5" />
-    </svg>
-  );
-}
-
-function BrandIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2.8 19.5 5.9 12 9 4.5 5.9 12 2.8Z" />
-      <path d="m4.5 8.1 7.5 3.1 7.5-3.1" />
-      <path d="M4.5 12.1 12 15.2l7.5-3.1" />
-      <path d="M4.5 16.1 12 19.2l7.5-3.1" />
     </svg>
   );
 }
@@ -107,15 +96,63 @@ function Login() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(loadRememberSession);
+  const oauthHandledRef = useRef(false);
 
-  const handleProviderLogin = async (provider) => {
+  const completeLogin = useCallback(async (session, context = consumeOAuthReturnContext(location)) => {
+      const profile = await loadOAuthProfile(session);
+      saveSessionUser({
+        ...profile,
+        must_change_password: session.user.user_metadata?.must_change_password ?? false,
+      });
+      const mustChangePassword = Boolean(
+        session.user.user_metadata?.must_change_password ?? profile.must_change_password,
+      );
+      navigate(mustChangePassword ? "/profile/settings" : context.returnTo || "/profile/dashboard", {
+        replace: true,
+        state: !mustChangePassword && context.returnTo ? context.returnState : undefined,
+      });
+    }, [location, navigate]);
+
+  const oauthCallbackError = getOAuthError(location);
+
+  useEffect(() => {
+    if (oauthCallbackError) {
+      return;
+    }
+
+    if (oauthHandledRef.current || !new URLSearchParams(location.search).has("oauth")) {
+      return;
+    }
+
+    oauthHandledRef.current = true;
+    setIsSubmitting(true);
     setError("");
+
+    void supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+      try {
+        if (sessionError) throw sessionError;
+        if (!data?.session) throw new Error("Google sign-in did not return an active session.");
+        await completeLogin(data.session);
+      } catch (oauthRestoreError) {
+        setError(oauthRestoreError.message || "Unable to complete Google sign-in.");
+      } finally {
+        setIsSubmitting(false);
+      }
+    });
+  }, [completeLogin, location, oauthCallbackError]);
+
+  const handleProviderLogin = async () => {
+    setError("");
+    setIsSubmitting(true);
+    setRememberSession(rememberMe);
+    saveOAuthReturnContext(location);
 
     try {
       const { error: providerError } = await supabase.auth.signInWithOAuth({
-        provider,
+        provider: "google",
         options: {
-          redirectTo: `${window.location.origin}/profile/dashboard`,
+          redirectTo: getOAuthRedirectUrl(),
         },
       });
 
@@ -123,20 +160,10 @@ function Login() {
         throw providerError;
       }
     } catch (providerLoginError) {
-      setError(providerLoginError.message || "Unable to continue with social login right now.");
+      setError(providerLoginError.message || "Unable to continue with Google sign-in right now.");
+      setIsSubmitting(false);
     }
   };
-
-  useEffect(() => {
-    if (!guestCheckoutEmail) {
-      return;
-    }
-
-    setFormData((current) => ({
-      ...current,
-      email: guestCheckoutEmail || current.email,
-    }));
-  }, [guestCheckoutEmail]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -151,6 +178,7 @@ function Login() {
     event.preventDefault();
     setError("");
     setIsSubmitting(true);
+    setRememberSession(rememberMe);
 
     const cleanEmail = formData.email.trim();
     const cleanPassword = formData.password.trim();
@@ -195,18 +223,12 @@ function Login() {
         ...profile,
         must_change_password: data.session.user.user_metadata?.must_change_password ?? false,
       });
-      const requestedReturnTo = String(location.state?.returnTo ?? "");
-      const returnTo = requestedReturnTo.startsWith("/") && !requestedReturnTo.startsWith("//")
-        ? requestedReturnTo
-        : "";
-      const returnState = location.state?.returnState && typeof location.state.returnState === "object"
-        ? location.state.returnState
-        : undefined;
+      const context = consumeOAuthReturnContext(location);
       navigate(
         (data.session.user.user_metadata?.must_change_password ?? profile.must_change_password)
           ? "/profile/settings"
-          : returnTo || "/profile/dashboard",
-        { replace: true, state: returnTo ? returnState : undefined },
+          : context.returnTo || "/profile/dashboard",
+        { replace: true, state: context.returnTo ? context.returnState : undefined },
       );
     } catch (authError) {
       setError(authError.message || "Unable to log you in right now.");
@@ -305,13 +327,21 @@ function Login() {
 
             <div className="auth-form__row">
               <label className="auth-form__check">
-                <input type="checkbox" />
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(event) => {
+                    const nextValue = event.target.checked;
+                    setRememberMe(nextValue);
+                    setRememberSession(nextValue);
+                  }}
+                />
                 <span>Remember me</span>
               </label>
               <Link to="/register/forgot-password">Forgot password?</Link>
             </div>
 
-            {error ? <p className="auth-form__error">{error}</p> : null}
+            {error || oauthCallbackError ? <p className="auth-form__error">{error || oauthCallbackError}</p> : null}
 
             <button type="submit" className="auth-form__button" disabled={isSubmitting}>
               {isSubmitting ? "Signing in..." : "Login"}
@@ -326,7 +356,7 @@ function Login() {
                 <button
                   type="button"
                   className="auth-social__button auth-social__button--google"
-                  onClick={() => handleProviderLogin("google")}
+                  onClick={handleProviderLogin}
                 >
                   <span className="auth-social__button-icon" aria-hidden="true">
                     <GoogleIcon />
@@ -334,16 +364,6 @@ function Login() {
                   <span>Google</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="auth-social__button auth-social__button--facebook"
-                  onClick={() => handleProviderLogin("facebook")}
-                >
-                  <span className="auth-social__button-icon" aria-hidden="true">
-                    <FacebookIcon />
-                  </span>
-                  <span>Facebook</span>
-                </button>
               </div>
             </div>
           </form>
