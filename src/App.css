@@ -17041,6 +17041,283 @@ body[data-theme="dark"] .admin-product-form__variation-combination-card .admin-p
   border-color: rgba(148, 163, 184, 0.3);
 }
 
+/* Final responsive layout for variation editing and merchandising summaries. */
+.admin-product-form__variation-combination-card {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.admin-product-form__variation-combination-header,
+.admin-product-form__variation-combination-price-row,
+.admin-product-form__variation-combination-inventory-row,
+.admin-product-form__variation-combination-media {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.admin-product-form__variation-combination-header > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-product-form__variation-combination-price-row,
+.admin-product-form__variation-combination-inventory-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.admin-product-form__variation-combination-price-row .admin-product-form__variation-inline-field,
+.admin-product-form__variation-combination-inventory-row .admin-product-form__variation-inline-field,
+.admin-product-form__variation-bulk-editor .admin-product-form__variation-inline-field {
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-price-row .admin-product-form__variation-inline-field small,
+.admin-product-form__variation-bulk-editor .admin-product-form__variation-inline-field small {
+  display: block;
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-product-form__variation-combination-toolbar {
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-toolbar > strong,
+.admin-product-form__variation-combination-toolbar > p {
+  min-width: 0;
+}
+
+.admin-product-form__variation-combination-toolbar > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-product-form__variation-combination-toolbar .admin-product-form__button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.admin-product-form__variation-combination-media {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.admin-product-form__variation-combination-media .admin-product-form__button {
+  max-width: 100%;
+}
+
+.admin-product-form__modal,
+.admin-product-form__modal-backdrop,
+.admin-product-form__modal-body,
+.admin-product-form__modal-option,
+.admin-product-form__quick-add,
+.admin-product-form__modal-option-fields {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.admin-product-form__modal-backdrop {
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+}
+
+.admin-product-form__modal {
+  width: min(860px, 100%);
+  max-height: min(90dvh, 820px);
+}
+
+.admin-product-form__modal-body {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admin-product-form__modal select,
+.admin-product-form__modal input,
+.admin-product-form__modal button,
+.admin-product-form__variation-combination-card input,
+.admin-product-form__variation-bulk-editor input,
+.admin-product-form__variation-bulk-editor select {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.admin-product-form__modal select,
+.admin-product-form__modal input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.admin-product-form__modal-option input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-product-form__modal-option input[type="file"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-product-form__modal-option-footer {
+  min-width: 0;
+}
+
+.admin-product-form__modal-option-image {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.admin-product-form__modal-option-image img {
+  flex: 0 0 auto;
+}
+
+.admin-product-form__modal-option-image .admin-product-form__button {
+  max-width: 100%;
+}
+
+.admin-orders-stat__icon {
+  display: inline-grid !important;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  margin-bottom: 0.7rem;
+  border: 1px solid currentColor;
+  border-radius: 0.65rem;
+  color: #17377a !important;
+  font-size: 1rem !important;
+  font-weight: 900 !important;
+  letter-spacing: 0 !important;
+}
+
+.admin-orders-stat__icon + span {
+  margin-top: 0;
+}
+
+.admin-flashy-page .admin-products-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.admin-flashy-page .admin-products-metric,
+.admin-flashy-page .admin-orders-stat {
+  min-width: 0;
+  min-height: 9.5rem;
+  padding: 1rem;
+}
+
+.admin-flashy-page .admin-products-metric strong,
+.admin-flashy-page .admin-orders-stat strong {
+  white-space: nowrap;
+}
+
+.admin-flashy-page .admin-products-metric small,
+.admin-flashy-page .admin-orders-stat small {
+  max-width: 24ch;
+}
+
+@media (max-width: 980px) {
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-product-form__variation-combination-header,
+  .admin-product-form__variation-combination-price-row,
+  .admin-product-form__variation-combination-inventory-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__variation-combination-header .admin-product-form__variation-toggle,
+  .admin-product-form__variation-combination-header .admin-product-form__variation-status {
+    justify-self: start;
+  }
+
+  .admin-product-form__variation-bulk-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__variation-bulk-editor .admin-product-form__button {
+    grid-column: auto;
+    width: 100%;
+  }
+
+  .admin-product-form__variation-combination-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .admin-product-form__variation-combination-toolbar > strong,
+  .admin-product-form__variation-combination-toolbar > p,
+  .admin-product-form__variation-combination-toolbar > .admin-product-form__variation-bulk-editor {
+    grid-column: 1 / -1;
+  }
+
+  .admin-product-form__variation-combination-toolbar > .admin-product-form__button {
+    width: 100%;
+  }
+
+  .admin-product-form__variation-combination-media {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-product-form__variation-combination-media .admin-product-form__button {
+    width: 100%;
+  }
+
+  .admin-product-form__modal {
+    max-height: min(100dvh, 1000px);
+    border-radius: 1rem;
+  }
+
+  .admin-product-form__modal-group-fields,
+  .admin-product-form__modal-option-fields,
+  .admin-product-form__quick-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__quick-add .admin-product-form__button,
+  .admin-product-form__modal-add-empty {
+    width: 100%;
+  }
+
+  .admin-product-form__modal-actions {
+    position: relative;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .admin-product-form__modal-actions .admin-product-form__button {
+    flex: 1 1 10rem;
+  }
+
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-flashy-page .admin-products-metric,
+  .admin-flashy-page .admin-orders-stat {
+    min-height: 8.5rem;
+    padding: 0.85rem;
+  }
+
+  .admin-flashy-page .admin-products-metric small,
+  .admin-flashy-page .admin-orders-stat small {
+    max-width: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A color option is the swatch; no nested oval or padded inner shape. */
 .product-view__swatch {
   width: 2.25rem;
@@ -39209,5 +39486,185 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
 
   .admin-product-form__variation-combination-header .admin-product-form__variation-status {
     justify-self: start;
+  }
+}
+
+/* Responsive corrections must come after the legacy variation media queries. */
+.admin-product-form__modal-backdrop {
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+}
+
+.admin-product-form__modal {
+  width: min(860px, 100%);
+  max-height: min(90dvh, 820px);
+  min-width: 0;
+}
+
+.admin-product-form__modal-body {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admin-product-form__modal select,
+.admin-product-form__modal input,
+.admin-product-form__modal button,
+.admin-product-form__variation-combination-card input,
+.admin-product-form__variation-bulk-editor input,
+.admin-product-form__variation-bulk-editor select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.admin-product-form__modal select,
+.admin-product-form__modal input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.admin-product-form__modal-option input[type="file"] {
+  width: 100%;
+}
+
+.admin-product-form__modal-option input[type="file"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-product-form__modal-option-image {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.admin-product-form__modal-option-image .admin-product-form__button {
+  max-width: 100%;
+}
+
+.admin-product-form__variation-combination-price-row .admin-product-form__variation-inline-field small,
+.admin-product-form__variation-bulk-editor .admin-product-form__variation-inline-field small {
+  display: block;
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-orders-stat__icon {
+  display: inline-grid !important;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  margin-bottom: 0.7rem;
+  border: 1px solid currentColor;
+  border-radius: 0.65rem;
+  color: #17377a !important;
+  font-size: 1rem !important;
+  font-weight: 900 !important;
+  letter-spacing: 0 !important;
+}
+
+.admin-orders-stat__icon + span {
+  margin-top: 0;
+}
+
+.admin-flashy-page .admin-products-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.admin-flashy-page .admin-orders-stat {
+  min-width: 0;
+  min-height: 9.5rem;
+  padding: 1rem;
+}
+
+.admin-flashy-page .admin-orders-stat strong {
+  white-space: nowrap;
+}
+
+.admin-flashy-page .admin-orders-stat small {
+  max-width: 24ch;
+}
+
+@media (max-width: 980px) {
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-product-form__modal input,
+  .admin-product-form__modal select,
+  .admin-product-form__modal textarea {
+    font-size: 16px;
+  }
+
+  .admin-product-form__modal {
+    max-height: min(100dvh, 1000px);
+    border-radius: 1rem;
+  }
+
+  .admin-product-form__modal-group-fields,
+  .admin-product-form__modal-option-fields,
+  .admin-product-form__quick-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__quick-add .admin-product-form__button,
+  .admin-product-form__modal-add-empty {
+    width: 100%;
+  }
+
+  .admin-product-form__modal-actions {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .admin-product-form__modal-actions .admin-product-form__button {
+    flex: 1 1 10rem;
+  }
+
+  .admin-product-form__variation-bulk-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__variation-bulk-editor .admin-product-form__button {
+    grid-column: auto;
+    width: 100%;
+  }
+
+  .admin-product-form__variation-combination-header,
+  .admin-product-form__variation-combination-price-row,
+  .admin-product-form__variation-combination-inventory-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-product-form__variation-combination-header .admin-product-form__variation-toggle,
+  .admin-product-form__variation-combination-header .admin-product-form__variation-status {
+    justify-self: start;
+  }
+
+  .admin-product-form__variation-combination-media {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-product-form__variation-combination-media .admin-product-form__button {
+    width: 100%;
+  }
+
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-flashy-page .admin-orders-stat {
+    min-height: 8.5rem;
+    padding: 0.85rem;
+  }
+
+  .admin-flashy-page .admin-orders-stat small {
+    max-width: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .admin-flashy-page .admin-products-summary {
+    grid-template-columns: 1fr;
   }
 }

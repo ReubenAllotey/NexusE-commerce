@@ -10,9 +10,10 @@ import {
   useFlashySalesCatalog,
 } from "../../../shared/flashySalesStorage";
 
-function MetricCard({ title, value, note, tone = "blue" }) {
+function MetricCard({ title, value, note, tone = "blue", icon }) {
   return (
     <article className={`admin-orders-stat admin-orders-stat--${tone}`}>
+      <span className="admin-orders-stat__icon" aria-hidden="true">{icon}</span>
       <span>{title}</span>
       <strong>{value}</strong>
       <small>{note}</small>
@@ -293,24 +294,28 @@ function FlashySalesPage() {
             value={metrics.totalItems}
             note="All flashy sales and best selling items saved in the catalog."
             tone="indigo"
+            icon="▦"
           />
           <MetricCard
             title="Flashy Sales"
             value={metrics.flashyItems}
             note="Products shown in the Flash Sales section."
             tone="amber"
+            icon="↗"
           />
           <MetricCard
             title="Best Selling"
             value={metrics.bestSellingItems}
             note="Products shown in the Best Selling section."
             tone="green"
+            icon="★"
           />
           <MetricCard
             title="Average Rating"
             value={`${metrics.averageRating.toFixed(1)}/5`}
             note="Average rating across all saved items."
             tone="blue"
+            icon="◉"
           />
         </section>
 
