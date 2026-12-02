@@ -2,7 +2,11 @@ import { usePwaInstall } from "./pwaInstall";
 import { Link } from "react-router-dom";
 
 const footerLinks = {
-  support: ["Accra-Ghana", "info@nexushubgh", "0556428948"],
+  support: [
+    { label: "Accra, Ghana" },
+    { label: "mynexushub@gmail.com", href: "mailto:mynexushub@gmail.com" },
+    { label: "+233556428948", href: "tel:+233556428948" },
+  ],
   account: [
     { label: "My Account", to: "/profile/dashboard" },
     { label: "Login", to: "/register/login" },
@@ -14,6 +18,8 @@ const footerLinks = {
   quickLink: [
     { label: "About", to: "/about" },
     { label: "Contact", to: "/contact" },
+    { label: "Privacy Policy", to: "/privacy-policy" },
+    { label: "Terms and Conditions", to: "/terms-and-conditions" },
   ],
 };
 
@@ -60,7 +66,7 @@ function SiteFooter({ logoSrc, logoAlt = "Nexus logo" }) {
         <div className="site-footer__column">
           <h3>Support</h3>
           {footerLinks.support.map((item) => (
-            <span key={item}>{item}</span>
+            item.href ? <a href={item.href} key={item.label}>{item.label}</a> : <span key={item.label}>{item.label}</span>
           ))}
         </div>
 

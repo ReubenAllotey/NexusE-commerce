@@ -5,13 +5,13 @@ import { recordContactMessage } from "./contactStorage";
 const contactInfo = [
   {
     label: "Phone",
-    value: "+233 XXX XXX XXX",
-    href: "tel:+233XXXXXXXXX",
+    value: "+233556428948",
+    href: "tel:+233556428948",
   },
   {
     label: "Email",
-    value: "info@nexuscompany.com",
-    href: "mailto:info@nexuscompany.com",
+    value: "mynexushub@gmail.com",
+    href: "mailto:mynexushub@gmail.com",
   },
   {
     label: "Office Address",
@@ -28,9 +28,9 @@ const businessHours = [
 
 const faqs = [
   {
-    question: "What services does Nexus Company provide?",
+    question: "What services does Nexus Import Hub provide?",
     answer:
-      "Nexus Company specializes in importing goods from China and delivering them directly to customers in Ghana. We offer both air freight and sea freight shipping options.",
+      "Nexus Import Hub specializes in importing goods from China and delivering them directly to customers in Ghana. We offer both air freight and sea freight shipping options.",
   },
   {
     question: "How does the shipping process work?",
@@ -162,7 +162,7 @@ function Contact() {
         <div className="site-shell contact-hero__grid">
           <div className="contact-hero__copy">
             <p className="contact-hero__eyebrow">Contact Us</p>
-            <h1>Get In Touch With Nexus Company</h1>
+            <h1>Get In Touch With Nexus Import Hub</h1>
             <p className="contact-hero__lead">
               Have questions about importing goods from China? Need a shipping
               quote, delivery update, or assistance with your order? Our team
@@ -245,7 +245,7 @@ function Contact() {
                 <input
                   type="tel"
                   name="phone"
-                  placeholder="+233 XXX XXX XXX"
+                  placeholder="e.g. +233 55 642 8948"
                   value={formData.phone}
                   onChange={handleChange}
                 />
@@ -326,15 +326,15 @@ function Contact() {
             <span />
             Ready to Ship With Nexus?
           </p>
-          <h2>Let Nexus Company handle your imports from China while you focus on growing your business.</h2>
+          <h2>Let Nexus Import Hub handle your imports from China while you focus on growing your business.</h2>
           <p>Contact us today for a shipping quote or consultation.</p>
         </div>
 
         <div className="contact-cta__actions">
-          <a href="mailto:info@nexuscompany.com" className="contact-cta__button">
+          <a href="mailto:mynexushub@gmail.com" className="contact-cta__button">
             Email Us
           </a>
-          <a href="tel:+233XXXXXXXXX" className="contact-cta__button contact-cta__button--secondary">
+          <a href="tel:+233556428948" className="contact-cta__button contact-cta__button--secondary">
             Call Now
           </a>
         </div>

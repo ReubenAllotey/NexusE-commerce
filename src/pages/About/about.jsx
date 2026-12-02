@@ -66,9 +66,9 @@ function About() {
               src={logoImage}
               alt="Nexus Import Hub"
             />
-            <p className="about-hero__eyebrow">About Nexus Company</p>
+            <p className="about-hero__eyebrow">About Nexus Import Hub</p>
             <p className="about-hero__lead">
-              Nexus Company helps businesses source products from China with a
+              Nexus Import Hub helps businesses source products from China with a
               straightforward process, reliable support, and honest updates.
             </p>
 
@@ -89,7 +89,7 @@ function About() {
           <div>
             <p className="section-label">
               <span />
-              Why Choose Nexus Company
+              Why Choose Nexus Import Hub
             </p>
             <h2>Simple importing, dependable shipping, and clear support.</h2>
           </div>
@@ -98,7 +98,7 @@ function About() {
         <div className="about-overview">
           <div className="about-overview__intro">
             <p>
-              At Nexus Company, we make importing from China simple, reliable,
+              At Nexus Import Hub, we make importing from China simple, reliable,
               and stress-free. Whether you are sourcing products in bulk or
               buying personal items, we handle the full shipping process from
               trusted suppliers in China to your doorstep.
@@ -132,7 +132,7 @@ function About() {
               <span />
               Leadership
             </p>
-            <h2>Meet the people leading Nexus Company.</h2>
+            <h2>Meet the people leading Nexus Import Hub.</h2>
           </div>
         </div>
 

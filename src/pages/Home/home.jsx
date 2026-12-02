@@ -643,14 +643,14 @@ const contactCards = [
   {
     kind: "mail",
     title: "Email Us",
-    value: "info@nexushubgh",
+    value: "mynexushub@gmail.com",
     note: "We are happy to help with orders and product questions.",
-    href: "mailto:info@nexushubgh",
+    href: "mailto:mynexushub@gmail.com",
   },
   {
     kind: "phone",
     title: "Call or WhatsApp",
-    value: "0556428948",
+    value: "+233556428948",
     note: "Available for order updates and quick support.",
     href: "tel:+233556428948",
   },
