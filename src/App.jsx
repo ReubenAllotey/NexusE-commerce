@@ -10,6 +10,8 @@ import { supabase } from "./lib/supabaseClient";
 import Home from "./pages/Home/home";
 import About from "./pages/About/about";
 import Contact from "./pages/Contact/contact";
+import PrivacyPolicy from "./pages/Legal/PrivacyPolicy";
+import TermsAndConditions from "./pages/Legal/TermsAndConditions";
 import Products from "./pages/Products/products";
 import ProductView from "./pages/Products/productView";
 import Cart from "./pages/cart/cart";
@@ -712,6 +714,8 @@ function AppShell({
           path="/contact"
           element={<Contact authUser={authUser} />}
         />
+        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+        <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
         <Route
           path="/products/:productSlug"
           element={

@@ -366,6 +366,10 @@ function Login() {
 
               </div>
             </div>
+
+            <p className="auth-legal">
+              By continuing, you agree to the <Link to="/terms-and-conditions">Terms and Conditions</Link> and acknowledge the <Link to="/privacy-policy">Privacy Policy</Link>.
+            </p>
           </form>
 
           <p className="auth-switch">
