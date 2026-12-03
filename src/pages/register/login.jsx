@@ -5,6 +5,7 @@ import {
   setRememberSession,
   supabase,
 } from "../../lib/supabaseClient";
+import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 import { saveSessionUser } from "./authStorage";
 import {
   consumeOAuthReturnContext,
@@ -149,6 +150,7 @@ function Login() {
     saveOAuthReturnContext(location);
 
     try {
+      await assertCustomerWritesEnabled();
       const { error: providerError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

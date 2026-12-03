@@ -4722,6 +4722,18 @@ function isTruthyEnv(value) {
   return ["1", "true", "yes", "on"].includes(clean(value).toLowerCase());
 }
 
+function isDatabaseResetModeEnabled() {
+  return isTruthyEnv(process.env.DATABASE_RESET_MODE);
+}
+
+function sendDatabaseResetUnavailable(res) {
+  sendJson(res, 503, {
+    ok: false,
+    code: "database_reset_mode",
+    message: "Customer changes are temporarily unavailable while maintenance is in progress.",
+  });
+}
+
 function getSmtpTransporter() {
   const user = clean(process.env.SMTP_USER);
   const pass = clean(process.env.SMTP_PASS);
@@ -9927,6 +9939,26 @@ export function createHttpServer() {
 
   if (req.method === "OPTIONS") {
     sendText(res, 204, "");
+    return;
+  }
+
+  if (pathname === "/api/runtime/database-reset-mode" && req.method === "GET") {
+    sendJson(res, 200, { ok: true, databaseResetMode: isDatabaseResetModeEnabled() });
+    return;
+  }
+
+  if (isDatabaseResetModeEnabled() && pathname === "/api/paystack/webhook") {
+    sendDatabaseResetUnavailable(res);
+    return;
+  }
+
+  if (isDatabaseResetModeEnabled() && pathname.startsWith("/api/") && req.method !== "GET" && !pathname.startsWith("/api/admin/")) {
+    sendDatabaseResetUnavailable(res);
+    return;
+  }
+
+  if (isDatabaseResetModeEnabled() && pathname.startsWith("/api/paystack/verify/") && req.method === "GET") {
+    sendDatabaseResetUnavailable(res);
     return;
   }
 
