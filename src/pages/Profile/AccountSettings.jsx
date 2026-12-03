@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 import { disablePushNotifications, enablePushNotifications, getPushSupport } from "../../shared/pushSubscription";
 
 function getInitials(name = "") {
@@ -318,6 +319,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
     setIsUpdatingPassword(true);
 
     try {
+      await assertCustomerWritesEnabled();
       const { error: updateError } = await supabase.auth.updateUser({
         password: newPassword,
       });

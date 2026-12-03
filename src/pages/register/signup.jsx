@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 import { saveSessionUser } from "./authStorage";
 import {
   consumeOAuthReturnContext,
@@ -112,6 +113,7 @@ function Signup() {
     saveOAuthReturnContext(location);
 
     try {
+      await assertCustomerWritesEnabled();
       const { error: providerError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: getOAuthRedirectUrl() },
@@ -424,6 +426,7 @@ function Signup() {
     setIsSubmitting(true);
 
     try {
+      await assertCustomerWritesEnabled();
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: cleanEmail,
         password: cleanPassword,

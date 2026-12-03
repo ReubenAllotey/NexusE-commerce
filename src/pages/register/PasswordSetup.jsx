@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 
 const INVALID_RESET_MESSAGE =
   "This password reset link is invalid or has expired. Please request a new one.";
@@ -173,6 +174,7 @@ function PasswordSetup() {
       }
 
       if (!authPasswordUpdatedRef.current) {
+        await assertCustomerWritesEnabled();
         const { error: updateError } = await supabase.auth.updateUser({
           password: newPassword,
         });

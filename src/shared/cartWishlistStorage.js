@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabaseClient";
+import { assertCustomerWritesEnabled } from "../lib/databaseResetMode";
 import {
   findVariationCombination,
   getProductPurchaseMeta,
@@ -387,6 +388,7 @@ async function getSignedInUser() {
 }
 
 async function ensureCartRow(userId) {
+  await assertCustomerWritesEnabled();
   const { data, error } = await supabase
     .from("carts")
     .upsert({ user_id: userId }, { onConflict: "user_id" })
@@ -401,6 +403,7 @@ async function ensureCartRow(userId) {
 }
 
 async function ensureWishlistRow(userId) {
+  await assertCustomerWritesEnabled();
   const { data, error } = await supabase
     .from("wishlists")
     .upsert({ user_id: userId }, { onConflict: "user_id" })
