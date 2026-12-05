@@ -546,7 +546,7 @@ function resolveGuestProductSelections({
     ...normalizeGuestSelectedOptions(row.selectedOptions ?? row.selected_options),
   ];
 
-  if (legacyColor) {
+  if (legacyColor && !requestedSelections.some((option) => slugifyText(option.groupName) === "color")) {
     requestedSelections.push({
       groupName: "Color",
       kind: "color",
@@ -555,7 +555,7 @@ function resolveGuestProductSelections({
     });
   }
 
-  if (legacySize) {
+  if (legacySize && !requestedSelections.some((option) => ["size", "shoe-size"].includes(slugifyText(option.groupName)))) {
     requestedSelections.push({
       groupName: "Size",
       kind: "size",
@@ -564,6 +564,7 @@ function resolveGuestProductSelections({
     });
   }
 
+  const productCombinations = variationData.combinationsByProductId?.get(productId) ?? [];
   const assignedSelections = new Map();
   const invalidSelectionMessage = "Selected product option is no longer available. Please update your cart.";
 
@@ -634,13 +635,11 @@ function resolveGuestProductSelections({
 
     const options = productOptionsByGroupId.get(groupKey) ?? [];
     const candidateValue = slugifyText(candidate.label || candidate.value || candidate.optionId);
-    const matchedOption = options.find((option) => {
-      if (candidate.optionId && clean(option.id) === candidate.optionId) {
-        return true;
-      }
-
-      return [option.optionLabel, option.optionValue].some((optionValue) => slugifyText(optionValue) === candidateValue);
-    });
+    const exactOption = candidate.optionId && options.find((option) => clean(option.id) === candidate.optionId);
+    const matchingOptions = options.filter((option) =>
+      [option.optionLabel, option.optionValue].some((optionValue) => slugifyText(optionValue) === candidateValue),
+    );
+    const matchedOption = exactOption || (matchingOptions.length === 1 ? matchingOptions[0] : null);
 
     if (!matchedOption) {
       throw new Error(invalidSelectionMessage);
@@ -664,6 +663,9 @@ function resolveGuestProductSelections({
     }
 
     const options = productOptionsByGroupId.get(groupKey) ?? [];
+    if (productCombinations.length > 0) {
+      throw new Error(invalidSelectionMessage);
+    }
     const defaultOptions = options.filter((option) => option.isDefault);
     const fallbackOption =
       defaultOptions.length === 1
@@ -706,7 +708,14 @@ function resolveGuestProductSelections({
     })
     .filter(Boolean);
 
-  const productCombinations = variationData.combinationsByProductId?.get(productId) ?? [];
+  for (const [legacy, names] of [[legacyColor, ["color"]], [legacySize, ["size", "shoe-size"]]]) {
+    const explicit = selectedOptions.find((option) => names.includes(slugifyText(option.groupName)));
+    if (legacy && explicit && ![explicit.label, explicit.value].some((value) => slugifyText(value) === slugifyText(legacy))) {
+      throw new Error(invalidSelectionMessage);
+    }
+  }
+
+
   const requestedCombinationId = clean(
     row.combinationId
       ?? row.combination_id
@@ -1276,12 +1285,17 @@ async function loadProfileById(userId) {
 }
 
 function normalizeGuestCheckoutItem(item = {}) {
-  const productId = clean(item.productId ?? item.product_id ?? item.product?.id);
-  const productSlug = clean(item.productSlug ?? item.product_slug ?? item.slug ?? item.product?.slug).toLowerCase();
-  const quantity = Math.max(Math.round(Number(item.quantity ?? 1) || 1), 1);
-  const selectedColor = clean(item.selectedColor ?? item.selected_color ?? item.variant?.color);
-  const selectedSize = clean(item.selectedSize ?? item.selected_size ?? item.variant?.size);
-  const selectedOptions = normalizeGuestSelectedOptions(item.selectedOptions ?? item.selected_options);
+  // Checkout rows wrap the actual cart item; the catalog product is not a selection.
+  const cartItem = item.item ?? item;
+  const productId = clean(cartItem.productId ?? cartItem.product_id ?? item.productId ?? item.product_id ?? item.product?.id);
+  const productSlug = clean(cartItem.productSlug ?? cartItem.product_slug ?? cartItem.slug ?? item.productSlug ?? item.product_slug ?? item.slug ?? item.product?.slug).toLowerCase();
+  const quantity = Math.max(Math.round(Number(item.quantity ?? cartItem.quantity ?? 1) || 1), 1);
+  const selectedColor = clean(cartItem.selectedColor ?? cartItem.selected_color ?? item.variant?.color ?? cartItem.variant?.color);
+  const selectedSize = clean(cartItem.selectedSize ?? cartItem.selected_size ?? item.variant?.size ?? cartItem.variant?.size);
+  const selectedOptions = normalizeGuestSelectedOptions(
+    cartItem.selectedOptions ?? cartItem.selected_options ?? item.selectedOptions ?? item.selected_options
+      ?? item.variant?.options ?? cartItem.variant?.options ?? item.product?.selectedOptions,
+  );
 
   if (!productId && !productSlug) {
     return null;
@@ -1294,6 +1308,9 @@ function normalizeGuestCheckoutItem(item = {}) {
     selectedColor: selectedColor || null,
     selectedSize: selectedSize || null,
     selectedOptions,
+    combinationId: clean(cartItem.combinationId ?? cartItem.combination_id ?? item.combinationId) || null,
+    combinationKey: clean(cartItem.combinationKey ?? cartItem.combination_key ?? item.combinationKey
+      ?? selectedOptions.find((option) => option.combinationKey)?.combinationKey) || null,
   };
 }
 
@@ -7285,6 +7302,12 @@ async function handleInitialize(req, res) {
       return;
     }
     const amount = Number(checkout.amountDueNow) || 0;
+    const displayedAmount = body.totals?.amountPayableNow ?? body.totals?.totalPrice;
+    if (displayedAmount != null && (!Number.isFinite(Number(displayedAmount))
+      || Math.round(Number(displayedAmount) * 100) !== Math.round(amount * 100))) {
+      sendJson(res, 409, { ok: false, message: "Your cart price has changed. Please review your cart before paying." });
+      return;
+    }
     const orderType = checkout.availabilityType === "preorder" ? "preorder" : "ready_stock";
 
     if (amount <= 0) {
