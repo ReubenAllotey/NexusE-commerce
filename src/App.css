@@ -3078,6 +3078,79 @@ body[data-theme="dark"] .service-card__icon {
   color: #7040d5;
 }
 
+/* Three complete benefits per viewport on compact screens; swipe for the fourth. */
+@media (max-width: 1024px) {
+  .service-strip {
+    height: auto;
+    min-height: 85.33px;
+    border-radius: 22px;
+  }
+
+  .service-strip__inner {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: calc(100% / 3);
+    height: auto;
+    gap: 0;
+    padding: 12px 0;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .service-strip__inner::-webkit-scrollbar {
+    display: none;
+  }
+
+  .service-card {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: center;
+    gap: 8px;
+    padding: 2px 6px;
+    scroll-snap-align: start;
+    box-sizing: border-box;
+  }
+
+  .service-card + .service-card {
+    border-inline-start: 1px solid #e2e8f0;
+  }
+
+  .service-card .service-card__icon,
+  body[data-theme="dark"] .service-card .service-card__icon {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .service-card__icon svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .service-card h3 {
+    font-size: clamp(12px, 3.2vw, 15px);
+    line-height: 1.25;
+    overflow-wrap: break-word;
+  }
+
+  .service-card p {
+    display: none;
+  }
+
+  body[data-theme="dark"] .service-card + .service-card {
+    border-color: #334155;
+  }
+
+  body[data-theme="dark"] .service-card--truck .service-card__icon { color: #8fabff; }
+  body[data-theme="dark"] .service-card--headphones .service-card__icon { color: #6ee7a0; }
+  body[data-theme="dark"] .service-card--shield .service-card__icon { color: #fbbf24; }
+  body[data-theme="dark"] .service-card--package .service-card__icon { color: #c4a7ff; }
+}
+
 .home-page .service-strip + .section-block {
   padding-top: 0;
 }
@@ -24377,27 +24450,6 @@ body:not([data-theme="dark"]) .site-actions__signin {
     padding: 0 0.85rem;
   }
 
-  .service-strip__inner {
-    grid-template-columns: repeat(4, minmax(8rem, 1fr));
-    gap: 0.85rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding: 0 1rem;
-  }
-
-  .service-strip__inner::-webkit-scrollbar {
-    display: none;
-  }
-
-  .service-card {
-    align-items: flex-start;
-  }
-
-  .service-card__icon {
-    width: 46px;
-    height: 46px;
-  }
 }
 
 /* Final product-card button and navbar overrides */
@@ -25101,31 +25153,6 @@ body[data-theme="dark"] .site-actions__signin--ghost {
   .service-strip {
     margin-top: 1rem;
     margin-bottom: 1rem;
-    height: 85.33px;
-  }
-
-  .service-strip__inner {
-    grid-template-columns: repeat(4, minmax(7rem, 1fr));
-    gap: 0.75rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding: 0 0.85rem;
-  }
-
-  .service-strip__inner::-webkit-scrollbar {
-    display: none;
-  }
-
-  .service-card {
-    min-height: 0;
-    align-items: center;
-    padding: 0;
-  }
-
-  .service-card__icon {
-    width: 44px;
-    height: 44px;
   }
 
   .section-block {
