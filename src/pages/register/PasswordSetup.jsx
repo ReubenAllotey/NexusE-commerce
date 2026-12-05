@@ -6,27 +6,49 @@ import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 const INVALID_RESET_MESSAGE =
   "This password reset link is invalid or has expired. Please request a new one.";
 
-async function getAccessToken() {
-  const { data, error } = await supabase.auth.getSession();
+let recoveryRequest;
 
-  if (error) {
-    return { ok: false, message: error.message || "Unable to restore your session.", accessToken: "" };
-  }
-
-  const accessToken = data?.session?.access_token ?? "";
-
-  if (!accessToken) {
-    return { ok: false, message: "Please open the password setup link from your email again.", accessToken: "" };
-  }
-
-  return { ok: true, accessToken };
+function restoreRecoverySession() {
+  if (recoveryRequest) return recoveryRequest;
+  recoveryRequest = (async () => {
+    const url = new URL(window.location.href);
+    const hash = new URLSearchParams(url.hash.slice(1));
+    const code = url.searchParams.get("code");
+    const tokenHash = url.searchParams.get("token_hash");
+    const accessToken = hash.get("access_token");
+    const refreshToken = hash.get("refresh_token");
+    const hasError = url.searchParams.has("error") || hash.has("error");
+    const hasRecoveryPayload = Boolean(code || tokenHash || accessToken || refreshToken || hasError);
+    if (hasRecoveryPayload) {
+      window.history.replaceState({}, document.title, "/account/set-password");
+    }
+    if (hasError) throw new Error(INVALID_RESET_MESSAGE);
+    let result;
+    if (code) {
+      result = await supabase.auth.exchangeCodeForSession(code);
+    } else if (accessToken && refreshToken && hash.get("type") === "recovery") {
+      result = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+    } else if (tokenHash && url.searchParams.get("type") === "recovery") {
+      result = await supabase.auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
+    } else {
+      throw new Error(INVALID_RESET_MESSAGE);
+    }
+    if (result.error || !result.data?.session) throw result.error || new Error(INVALID_RESET_MESSAGE);
+    const session = result.data.session;
+    const verified = await supabase.auth.getUser(session.access_token);
+    if (verified.error || verified.data?.user?.id !== session.user.id) {
+      throw verified.error || new Error(INVALID_RESET_MESSAGE);
+    }
+    return session;
+  })();
+  return recoveryRequest;
 }
 
 function PasswordSetup() {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(true);
   const [sessionEmail, setSessionEmail] = useState("");
-  const [sessionAccessToken, setSessionAccessToken] = useState("");
+  const recoveryUserId = useRef("");
   const [sessionReady, setSessionReady] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     newPassword: "",
@@ -39,102 +61,17 @@ function PasswordSetup() {
 
   useEffect(() => {
     let isMounted = true;
-    let unsubscribe = () => {};
-
-    const applySession = (session) => {
-      if (!isMounted) {
-        return;
-      }
-
-      setSessionEmail(session?.user?.email ?? "");
-      setSessionAccessToken(session?.access_token ?? "");
-      setSessionReady(Boolean(session?.access_token));
-      setIsLoading(false);
-    };
-
-    const restoreSession = async () => {
-      const url = new URL(window.location.href);
-      const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : "");
-      const authCode = url.searchParams.get("code") || "";
-      const tokenHash = url.searchParams.get("token_hash") || "";
-      const authType = url.searchParams.get("type") || "";
-      const hashAccessToken = hashParams.get("access_token") || "";
-      const hashRefreshToken = hashParams.get("refresh_token") || "";
-      const hashType = hashParams.get("type") || "";
-      const hasRecoveryPayload = Boolean(
-        authCode || tokenHash || hashAccessToken || hashRefreshToken || hashType,
-      );
-      if (hasRecoveryPayload) {
-        // Remove recovery payloads before any async work so expired or invalid
-        // links are not retained in the address bar or browser history.
-        window.history.replaceState({}, document.title, "/account/set-password");
-      }
-      let sessionResult = null;
-      let sessionError = null;
-
-      if (authCode) {
-        const { data, error } = await supabase.auth.exchangeCodeForSession(authCode);
-        sessionResult = data ?? null;
-        sessionError = error ?? null;
-      } else if (hashAccessToken && hashRefreshToken) {
-        const { data, error } = await supabase.auth.setSession({
-          access_token: hashAccessToken,
-          refresh_token: hashRefreshToken,
-        });
-        sessionResult = data ?? null;
-        sessionError = error ?? null;
-      } else if (tokenHash && authType === "recovery") {
-        const { data, error } = await supabase.auth.verifyOtp({
-          type: "recovery",
-          token_hash: tokenHash,
-        });
-        sessionResult = data ?? null;
-        sessionError = error ?? null;
-      } else {
-        const { data, error } = await supabase.auth.getSession();
-        sessionResult = data ?? null;
-        sessionError = error ?? null;
-      }
-
-      if (!isMounted) {
-        return;
-      }
-
-      if (sessionError) {
-        setError(INVALID_RESET_MESSAGE);
-        setIsLoading(false);
-        return;
-      }
-
-      if (!sessionResult?.session) {
-        setError(INVALID_RESET_MESSAGE);
-        setIsLoading(false);
-        return;
-      }
-
-      applySession(sessionResult?.session ?? null);
-    };
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!isMounted) {
-        return;
-      }
-
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        applySession(session ?? null);
-      }
+    void restoreRecoverySession().then((session) => {
+      if (!isMounted) return;
+      recoveryUserId.current = session.user.id;
+      setSessionEmail(session.user.email ?? "");
+      setSessionReady(true);
+    }).catch(() => {
+      if (isMounted) setError(INVALID_RESET_MESSAGE);
+    }).finally(() => {
+      if (isMounted) setIsLoading(false);
     });
-
-    unsubscribe = () => subscription.unsubscribe();
-
-    void restoreSession();
-
-    return () => {
-      isMounted = false;
-      unsubscribe();
-    };
+    return () => { isMounted = false; };
   }, []);
 
   const handleChange = (event) => {
@@ -173,10 +110,10 @@ function PasswordSetup() {
 
     let stage = "session";
     try {
-      const { data: currentSession } = await supabase.auth.getSession();
-      const token = currentSession?.session?.access_token || sessionAccessToken || (await getAccessToken()).accessToken;
+      const { data: currentSession, error: sessionError } = await supabase.auth.getSession();
+      const token = currentSession?.session?.access_token;
 
-      if (!token) {
+      if (sessionError || !token || currentSession.session.user.id !== recoveryUserId.current) {
         throw new Error(INVALID_RESET_MESSAGE);
       }
 
@@ -196,7 +133,8 @@ function PasswordSetup() {
 
       stage = "activation";
       const { data: refreshedSession } = await supabase.auth.getSession();
-      const refreshedToken = refreshedSession?.session?.access_token || token;
+      const refreshedToken = refreshedSession?.session?.access_token;
+      if (!refreshedToken || refreshedSession.session.user.id !== recoveryUserId.current) throw new Error(INVALID_RESET_MESSAGE);
 
       const response = await fetch("/api/account/change-password", {
         method: "POST",
@@ -241,7 +179,7 @@ function PasswordSetup() {
       } else if (authPasswordUpdatedRef.current || setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
         setError("Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else {
-        setError("Unable to finish password setup right now. Please try again. (Password update: " + (/^[a-z_]{1,60}$/.test(code) ? code : "unknown") + ").");
+        setError("Unable to finish password setup right now. Please try again. (Password update: " + (/^[a-z_]{1,60}$/.test(code) ? code : (Number.isInteger(setupError?.status) ? String(setupError.status) : "unknown")) + ").");
       }
     } finally {
       setIsSubmitting(false);

@@ -189,7 +189,8 @@ export const supabase = hasSupabaseConfig
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        // Password recovery owns its URL exchange; do not consume it twice.
+        detectSessionInUrl: typeof window === "undefined" || window.location.pathname !== "/account/set-password",
         storage: authStorage,
       },
     })
