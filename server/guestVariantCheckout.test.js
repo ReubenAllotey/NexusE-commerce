@@ -40,3 +40,13 @@ test("missing, invalid, or inactive combination is rejected", () => {
   try { assert.throws(() => resolve({ product, selectedOptions: options })); }
   finally { combination.isActive = true; }
 });
+
+test("guest callback uses the persisted payment snapshot and records success before syncing", () => {
+  const verify = slice("async function handleVerify(", "function mapReceiptListItem(");
+  const guest = verify.slice(verify.indexOf("// The payment snapshot"), verify.indexOf("const authResult = isPaymentReminder"));
+  assert.doesNotMatch(guest, /resolveGuestCheckoutProducts\(|metadata\.cartRows/);
+  assert.match(verify, /validatePaystackSuccessfulTransaction\(/);
+  assert.match(guest, /loadOrderBundle\(paymentRow\.order_id\)/);
+  assert.ok(guest.indexOf("await updatePaymentRow(paymentRow.id, paymentUpdateValues)") < guest.indexOf('await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount, false)'));
+  assert.match(guest, /ensureOrderConfirmationNotification\(updatedPayment, refreshedOrder\.order\)/);
+});

@@ -8356,56 +8356,27 @@ async function handleVerify(req, res, reference) {
       return;
     }
 
-    const guestEmail = clean(metadata.guestCheckoutEmail || paystackData?.customer?.email || "");
-    const guestName = clean(metadata.guestCheckoutName || paystackData?.customer?.first_name || guestEmail.split("@")[0] || "Guest Customer");
-    const guestShippingAddress = normalizePayload(metadata.shippingAddress);
-    const guestCartRows = Array.isArray(metadata.cartRows) ? metadata.cartRows : [];
-    const guestTotals = normalizePayload(metadata.totals);
-    const guestOrderNumber = clean(metadata.orderNumber) || buildOrderNumber();
-    const guestOwnerKey = clean(metadata.guestCheckoutOwnerKey) || guestEmail;
-
-    if (!guestEmail) {
-      sendJson(res, 400, {
-        ok: false,
-        message: "Guest checkout metadata is missing the email address.",
-      });
+    // The payment snapshot was priced and persisted before Paystack initialization.
+    // Never reprice a charged transaction from mutable catalog or provider metadata.
+    if (!paymentRow?.order_id) {
+      sendJson(res, 404, { ok: false, message: "The persisted payment order could not be found." });
       return;
     }
-
-    const expectedShippingPaymentPreference = clean(metadata.shippingPaymentPreference || metadata.shipping_payment_mode).toLowerCase() === "pay_later"
-      ? "pay_later"
-      : "pay_now";
-    const expectedCheckout = await resolveGuestCheckoutProducts(guestCartRows, expectedShippingPaymentPreference);
-    const guestBatchNumber = clean(metadata.batchNumber) || clean(expectedCheckout.batchNumber) || null;
-    const expectedAmountMinor = Math.round(Number(expectedCheckout.amountDueNow) * 100);
-    const expectedCurrency = "GHS";
-
-    if (upstreamAmountMinor !== expectedAmountMinor) {
-      sendJson(res, 400, {
-        ok: false,
-        message: "The verified amount did not match the expected payment amount.",
-      });
-      return;
-    }
-
-    if (upstreamCurrency && expectedCurrency && upstreamCurrency !== expectedCurrency) {
-      sendJson(res, 400, {
-        ok: false,
-        message: "The verified currency did not match the expected payment currency.",
-      });
-      return;
-    }
-
-    if (PAYSTACK_PENDING_STATUSES.has(normalizedStatus) || normalizedStatus !== "successful") {
+    if (normalizedStatus !== "successful") {
       sendJson(res, 200, {
-        ok: true,
-        data: paystackData,
-        payment: paymentRow ?? null,
-        order: null,
-        items: [],
-        guestCredentials: null,
-        guestMessage: null,
+        ok: true, data: paystackData, payment: paymentRow, order: null, items: [],
       });
+      return;
+    }
+    const persistedGuestOrder = await loadOrderBundle(paymentRow.order_id);
+    if (!persistedGuestOrder.ok) {
+      sendJson(res, 503, { ok: false, message: persistedGuestOrder.message });
+      return;
+    }
+    const guestEmail = clean(persistedGuestOrder.order.customer_email || persistedGuestOrder.order.guest_email).toLowerCase();
+    const guestName = clean(persistedGuestOrder.order.customer_name || persistedGuestOrder.order.guest_full_name) || guestEmail.split("@")[0];
+    if (!guestEmail) {
+      sendJson(res, 400, { ok: false, message: "The persisted guest order is missing its email address." });
       return;
     }
 
@@ -8436,29 +8407,12 @@ async function handleVerify(req, res, reference) {
       const guestCustomerName = clean(guestAccount.profile?.full_name) || guestName;
       const guestCustomerEmail = clean(guestAccount.profile?.email) || guestEmail;
       const linkedUserId = getVerifiedGuestAccountId(guestEmail, guestAccount);
-      const guestOrderType = normalizeAvailabilityType(expectedCheckout.availabilityType || "ready_stock");
-      const guestOrderStatus = guestOrderType === "preorder" ? "preorder_received" : "processing";
-      const guestEstimatedArrival = clean(
-        expectedCheckout.items?.[0]?.estimatedArrival ||
-          expectedCheckout.items?.[0]?.estimated_arrival ||
-          metadata.estimatedArrival ||
-          metadata.estimated_arrival,
-      ) || null;
-      const guestPreorderTerms = clean(
-        expectedCheckout.items?.[0]?.preorderTerms ||
-          expectedCheckout.items?.[0]?.preorder_terms ||
-          metadata.preorderTerms ||
-          metadata.preorder_terms,
-      ) || null;
-
       const orderValues = {
         user_id: linkedUserId || undefined,
         guest_email: guestEmail,
         guest_full_name: guestName,
         customer_name: guestCustomerName,
         customer_email: guestCustomerEmail,
-        status: guestOrderStatus,
-        payment_status: "paid",
         ...(guestOrderDetailsAvailable
           ? {
               guest_email: guestEmail,
@@ -8467,9 +8421,7 @@ async function handleVerify(req, res, reference) {
           : {}),
       };
 
-      const orderBundle = await updateGuestOrderBundle(paymentRow.order_id, orderValues);
-
-      await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount);
+      await updateGuestOrderBundle(paymentRow.order_id, orderValues);
 
       const paymentUpdateValues = {
         user_id: linkedUserId || undefined,
@@ -8482,6 +8434,10 @@ async function handleVerify(req, res, reference) {
 
       const updatedPayment = await updatePaymentRow(paymentRow.id, paymentUpdateValues);
       guestPaymentPersisted = true;
+      await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount, false);
+      const refreshedOrder = await loadOrderBundle(paymentRow.order_id);
+      if (!refreshedOrder.ok) throw new Error(refreshedOrder.message);
+      const orderBundle = mapOrderBundle(refreshedOrder.order, refreshedOrder.items);
 
       await recordPaymentEvent(updatedPayment.id, {
         provider_event_type: "verify",
@@ -8490,7 +8446,7 @@ async function handleVerify(req, res, reference) {
         payload: paystackData,
       });
 
-      await ensureOrderConfirmationNotification(updatedPayment, orderBundle.order);
+      await ensureOrderConfirmationNotification(updatedPayment, refreshedOrder.order);
       const accountSetupResult = await reconcileGuestAccountSetupForOrder(paymentRow.order_id);
       if (!accountSetupResult.ok) {
         sendJson(res, 503, {
