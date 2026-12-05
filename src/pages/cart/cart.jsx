@@ -115,7 +115,7 @@ function Cart({
       const effectiveShippingFee = shippingLine.lineShipping / quantity;
       const lineSubtotal = shippingLine.lineSubtotal;
       const lineShipping = shippingLine.lineShipping;
-      const outOfStock = isProductOutOfStock(product);
+      const outOfStock = isProductOutOfStock(product) || Boolean(item.invalidSelection);
 
       return {
         key: item.cartKey ?? `${item.productId ?? item.product_id ?? product.id ?? product.slug}::${item.variantKey ?? item.variant_key ?? item.slug ?? "default"}`,

@@ -4,6 +4,7 @@ import {
   findVariationCombination,
   getProductPurchaseMeta,
   resolveProductPrice,
+  getMissingRequiredVariationGroups,
 } from "../pages/Products/productData";
 
 const GUEST_CART_KEY = "nexus-guest-cart";
@@ -488,6 +489,9 @@ function mapCartRowsToItems(rows = [], products = []) {
       const selectedSize = normalizeOptionalText(row.selectedSize ?? row.selected_size);
       const selectedOptions = normalizeSelectedOptions(row.selectedOptions ?? row.selected_options);
       const selectedCombination = findVariationCombination(product.variationCombinations, selectedOptions);
+      const invalidSelection = getMissingRequiredVariationGroups(product.variationGroups, selectedOptions).length > 0
+        || ((product.variationCombinations?.length || selectedOptions.some((option) => option.combinationId)) && !selectedCombination)
+        || (selectedCombination?.stockQuantity != null && selectedCombination.stockQuantity < normalizeQuantity(row.quantity));
       const availabilityType = resolveProductAvailabilityType(product);
       const availabilityMeta = getAvailabilityMeta(availabilityType);
       const variantKey = buildVariantKeyFromSelection({
@@ -521,6 +525,8 @@ function mapCartRowsToItems(rows = [], products = []) {
         name: product.name ?? "Unnamed product",
         brand: product.brand ?? "",
         price: selectedCombination?.price ?? resolveProductPrice(product, selectedOptions),
+        variationCombinations: product.variationCombinations ?? [],
+        invalidSelection: Boolean(invalidSelection),
         image: selectedCombination?.imageUrl || product.image || "",
         imageClassName: product.imageClassName ?? "",
         stockStatus: product.stockStatus ?? product.stock_status ?? "",
@@ -528,8 +534,8 @@ function mapCartRowsToItems(rows = [], products = []) {
         shippingFeeStatus: product.shippingFeeStatus ?? product.shipping_fee_status ?? (product.shippingFee == null ? "pending" : "ready"),
         availabilityType,
         availabilityBadge: availabilityMeta.badge,
-        availabilityDisabled: availabilityMeta.disabled || isProductOutOfStock(product),
-        outOfStock: isProductOutOfStock(product),
+        availabilityDisabled: availabilityMeta.disabled || isProductOutOfStock(product) || Boolean(invalidSelection),
+        outOfStock: isProductOutOfStock(product) || Boolean(invalidSelection),
         estimatedArrival: normalizeOptionalText(product.estimatedArrival ?? product.estimated_arrival),
         preorderTerms: normalizeOptionalText(product.preorderTerms ?? product.preorder_terms),
         quantity,
@@ -854,6 +860,14 @@ export async function addCartLine({
     };
   }
 
+  const combinations = normalizedProduct.variationCombinations ?? [];
+  const selectedCombination = findVariationCombination(combinations, normalizedSelectedOptions);
+  if (getMissingRequiredVariationGroups(normalizedProduct.variationGroups, normalizedSelectedOptions).length
+      || (combinations.length && (!selectedCombination || (selectedCombination.stockQuantity != null && selectedCombination.stockQuantity < normalizeQuantity(quantity))))) {
+    return { ok: false, message: "Please select an available combination of options.", items: [] };
+  }
+  // Use the freshly loaded detail product rather than a potentially stale catalog entry.
+  const cartProducts = [normalizedProduct, ...products.filter((entry) => String(entry.id) !== normalizedProductId)];
   const safeQuantity = normalizeQuantity(quantity);
   const safeColor = normalizeOptionalText(selectedColor);
   const safeSize = normalizeOptionalText(selectedSize);
@@ -884,7 +898,7 @@ export async function addCartLine({
     return {
       ok: true,
       source: "guest",
-      items: mapCartRowsToItems(nextItems, products),
+      items: mapCartRowsToItems(nextItems, cartProducts),
     };
   }
 
@@ -934,7 +948,7 @@ export async function addCartLine({
     return {
       ok: true,
       source: "remote",
-      items: mapCartRowsToItems(refreshed, products),
+      items: mapCartRowsToItems(refreshed, cartProducts),
     };
   } catch (error) {
     return {

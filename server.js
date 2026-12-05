@@ -495,8 +495,7 @@ async function loadGuestVariationData(productIds = []) {
   const { data: combinations, error: combinationError } = await supabaseAdmin
     .from("product_variation_combinations")
     .select("id,product_id,combination_key,selected_options,price,compare_at,stock_quantity,image_url,is_active")
-    .in("product_id", uniqueProductIds)
-    .eq("is_active", true);
+    .in("product_id", uniqueProductIds);
 
   if (combinationError && !/does not exist|schema cache|relation/i.test(String(combinationError.message ?? combinationError))) {
     throw combinationError;

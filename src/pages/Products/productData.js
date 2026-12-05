@@ -197,6 +197,7 @@ function getSelectedAbsoluteVariationValue(selectedOptions = [], field) {
 
 export function resolveProductPrice(product = {}, selectedOptions = []) {
   return (
+    findVariationCombination(product?.variationCombinations, selectedOptions)?.price ??
     getSelectedAbsoluteVariationValue(selectedOptions, "priceDelta") ??
     normalizeNumber(product?.price) ??
     0
@@ -256,12 +257,13 @@ export function findVariationCombination(combinations = [], selectedOptions = []
     }
 
     const options = combination.selectedOptions;
-    return options.length === selected.length && options.every((option) => {
+    return options.length === selected.size && options.every((option) => {
       const group = cleanText(option.groupName ?? option.group_name).toLowerCase();
       const current = selected.get(group);
       return group && current && (
-        (current.optionId && option.optionId && current.optionId === option.optionId)
-        || current.value === combinationOptionValue(option)
+        current.optionId && option.optionId
+          ? current.optionId === option.optionId
+          : current.value === combinationOptionValue(option)
       );
     });
   }) ?? null;
