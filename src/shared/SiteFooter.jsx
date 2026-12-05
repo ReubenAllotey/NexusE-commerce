@@ -56,10 +56,19 @@ function SiteFooter({ logoAlt = "Nexus Import Hub logo" }) {
           <div className="site-footer__brand-row">
             <img src={logoSymbol} alt={logoAlt} className="site-footer__logo site-footer__logo-symbol" />
             <div>
-              <h3>Nexus Imports </h3>
-              <p>Subscribe</p>
+              <h3>Nexus Import Hub</h3>
             </div>
           </div>
+          <p className="site-footer__description">
+            Shop beyond borders with confidence. Nexus Import Hub connects you to quality products from China,
+            offering secure payments, seamless order tracking, reliable shipping and doorstep delivery across Ghana.
+          </p>
+          <p className="site-footer__newsletter-note">Newsletter subscriptions are not yet available.</p>
+          <form className="site-footer__form" onSubmit={(event) => event.preventDefault()}>
+            <label className="sr-only" htmlFor="site-footer-email">Email address</label>
+            <input id="site-footer-email" type="email" placeholder="Enter your email address" autoComplete="email" />
+            <button type="submit" disabled title="Newsletter subscriptions are not yet available">Subscribe</button>
+          </form>
         </div>
 
         <div className="site-footer__column">

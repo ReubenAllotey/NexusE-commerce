@@ -1109,7 +1109,7 @@ function Home({ onAddToCart, onToggleWishlist, wishlistItems = [] }) {
           <h3>We&rsquo;re Here to Help</h3>
           <p>
             Visit our store, call us, or email us. We&rsquo;re always ready to assist you
-            with quality home appliances.
+            with quality products.
           </p>
         </div>
 
