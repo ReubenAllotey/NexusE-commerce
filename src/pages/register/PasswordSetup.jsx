@@ -163,6 +163,11 @@ function PasswordSetup() {
       return;
     }
 
+    if (newPassword.length < 8) {
+      setError("Please use a password with at least 8 characters.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -179,7 +184,7 @@ function PasswordSetup() {
           password: newPassword,
         });
 
-        if (updateError) {
+        if (updateError && !/different from the old password/i.test(updateError.message || "")) {
           throw updateError;
         }
         authPasswordUpdatedRef.current = true;
@@ -218,7 +223,7 @@ function PasswordSetup() {
       const errorMessage = String(setupError?.message || "");
       if (/different from the old password/i.test(errorMessage)) {
         setError("Choose a new password that is different from your previous password.");
-      } else if (setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
+      } else if (authPasswordUpdatedRef.current || setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
         setError("Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else {
         setError("Unable to finish password setup right now. Please try again.");

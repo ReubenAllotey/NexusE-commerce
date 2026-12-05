@@ -2763,15 +2763,24 @@ async function handleChangePassword(req, res) {
     return;
   }
 
-  const clearResult = await supabaseAdmin
-    .from("profiles")
-    .update({ must_change_password: false })
-    .eq("id", authResult.user.id)
-    .eq("must_change_password", true)
-    .select("id, must_change_password, account_type, role, status")
-    .maybeSingle();
-
-  if (clearResult.error || !clearResult.data) {
+  // The profile trigger requires the customer's auth.uid(), not service_role.
+  // Verify the submitted password first using an isolated Auth client; never
+  // mutate the shared administrative client's session.
+  const verificationClient = createClient(normalizedSupabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const { data: verified, error: passwordError } = await verificationClient.auth.signInWithPassword({
+    email: authResult.user.email,
+    password: newPassword,
+  });
+  if (passwordError || verified?.user?.id !== authResult.user.id || !verified?.session?.access_token) {
+    sendJson(res, 400, { ok: false, message: "The saved password could not be confirmed. Please try again." });
+    return;
+  }
+  const clearResult = await verificationClient.rpc("clear_profile_password_requirement");
+  if (clearResult.error || clearResult.data?.id !== authResult.user.id
+      || clearResult.data?.must_change_password !== false) {
+    console.error("Guest password requirement cleanup failed:", clearResult.error?.code || "unexpected_profile");
     sendJson(res, 500, {
       ok: false,
       message: "Password updated, but we could not complete the guest account setup.",

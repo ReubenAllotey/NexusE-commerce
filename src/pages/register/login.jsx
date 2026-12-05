@@ -104,10 +104,10 @@ function Login() {
       const profile = await loadOAuthProfile(session);
       saveSessionUser({
         ...profile,
-        must_change_password: session.user.user_metadata?.must_change_password ?? false,
+        must_change_password: profile.must_change_password ?? session.user.user_metadata?.must_change_password ?? false,
       });
       const mustChangePassword = Boolean(
-        session.user.user_metadata?.must_change_password ?? profile.must_change_password,
+        profile.must_change_password ?? session.user.user_metadata?.must_change_password,
       );
       navigate(mustChangePassword ? "/profile/settings" : context.returnTo || "/profile/dashboard", {
         replace: true,
@@ -223,11 +223,11 @@ function Login() {
 
       saveSessionUser({
         ...profile,
-        must_change_password: data.session.user.user_metadata?.must_change_password ?? false,
+        must_change_password: profile.must_change_password ?? data.session.user.user_metadata?.must_change_password ?? false,
       });
       const context = consumeOAuthReturnContext(location);
       navigate(
-        (data.session.user.user_metadata?.must_change_password ?? profile.must_change_password)
+        (profile.must_change_password ?? data.session.user.user_metadata?.must_change_password)
           ? "/profile/settings"
           : context.returnTo || "/profile/dashboard",
         { replace: true, state: context.returnTo ? context.returnState : undefined },

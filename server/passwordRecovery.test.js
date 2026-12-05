@@ -44,7 +44,10 @@ test("password cleanup is idempotent for normal recovery and guarded for guest a
   const handler = server.slice(start, end);
   assert.match(handler, /select\("id, must_change_password, account_type, role, status"\)/);
   assert.match(handler, /must_change_password !== true/);
-  assert.match(handler, /eq\("must_change_password", true\)/);
+  assert.match(handler, /verificationClient\.auth\.signInWithPassword/);
+  assert.match(handler, /verified\?\.user\?\.id !== authResult\.user\.id/);
+  assert.match(handler, /verificationClient\.rpc\("clear_profile_password_requirement"\)/);
+  assert.doesNotMatch(handler, /\.update\(\{ must_change_password: false \}\)/);
   assert.doesNotMatch(handler, /update\(\{ must_change_password: false \}\)[\s\S]*\.eq\("id", authResult\.user\.id\)\s*\.select/);
 });
 
