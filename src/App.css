@@ -2188,6 +2188,10 @@ body[data-theme="dark"] .site-nav__menu-copy span {
 }
 
 .home-product-browse-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
   flex: 0 0 auto;
   color: #f74f00;
   font-size: 0.9rem;
@@ -2199,6 +2203,35 @@ body[data-theme="dark"] .site-nav__menu-copy span {
 .home-product-browse-link:focus-visible {
   color: #c53f00;
   text-decoration: underline;
+}
+
+.home-product-browse-link svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+@media (max-width: 768px) {
+  .home-page :is(#flash-sales, #best-selling) .section-header {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .home-page :is(#flash-sales, #best-selling) .section-header > :first-child {
+    min-width: 0;
+  }
+
+  .home-page :is(#flash-sales, #best-selling) .section-header__tools {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    align-items: flex-end;
+  }
+
+  .home-product-browse-link {
+    line-height: 1.3rem;
+  }
 }
 
 .product-card--compact .product-card__body {

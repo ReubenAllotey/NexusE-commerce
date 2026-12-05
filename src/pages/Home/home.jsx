@@ -857,6 +857,9 @@ function Home({ onAddToCart, onToggleWishlist, wishlistItems = [] }) {
           <div className="section-header__tools">
             <Link className="home-product-browse-link" to="/products">
               Browse all
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
             </Link>
           </div>
         </div>
@@ -975,6 +978,9 @@ function Home({ onAddToCart, onToggleWishlist, wishlistItems = [] }) {
           <div className="section-header__tools">
             <Link className="home-product-browse-link" to="/products">
               Browse all
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
             </Link>
           </div>
         </div>
