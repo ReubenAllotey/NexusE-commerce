@@ -1,3 +1,5 @@
+import { compactGuestCheckoutRows } from "../../shared/guestCheckoutPayload.js";
+
 async function readJson(response) {
   try {
     return await response.json();
@@ -33,6 +35,9 @@ async function requestJson(url, options = {}) {
 }
 
 export function initializePaystackCheckout(payload, { accessToken = "" } = {}) {
+  const requestPayload = payload?.guestCheckout && Array.isArray(payload.cartRows)
+    ? { ...payload, cartRows: compactGuestCheckoutRows(payload.cartRows) }
+    : payload;
   return requestJson("/api/paystack/initialize", {
     method: "POST",
     headers: accessToken
@@ -40,7 +45,7 @@ export function initializePaystackCheckout(payload, { accessToken = "" } = {}) {
           Authorization: `Bearer ${accessToken}`,
         }
       : undefined,
-    body: JSON.stringify(payload ?? {}),
+    body: JSON.stringify(requestPayload ?? {}),
   });
 }
 

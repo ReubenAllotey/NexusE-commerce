@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { compactGuestCheckoutRows } from "./src/shared/guestCheckoutPayload.js";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -7438,7 +7439,7 @@ async function handleInitialize(req, res) {
         orderId: guestOrderRow.id,
         orderNumber: guestOrderNumber,
         shippingAddress,
-        cartRows: checkout.items,
+        cartRows: compactGuestCheckoutRows(checkout.items),
         totals: {
           subtotal: checkout.subtotal,
           shippingTotal: checkout.shippingTotal,
