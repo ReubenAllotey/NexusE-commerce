@@ -1,5 +1,6 @@
 import { usePwaInstall } from "./pwaInstall";
 import { Link } from "react-router-dom";
+import logoSymbol from "../assets/images/nexus-symbol-pwa-192-1.png";
 
 const footerLinks = {
   support: [
@@ -41,7 +42,7 @@ const socialLinks = [
   },
 ];
 
-function SiteFooter({ logoSrc, logoAlt = "Nexus logo" }) {
+function SiteFooter({ logoAlt = "Nexus Import Hub logo" }) {
   const pwa = usePwaInstall();
 
   const openInstall = () => {
@@ -53,9 +54,7 @@ function SiteFooter({ logoSrc, logoAlt = "Nexus logo" }) {
       <div className="site-shell site-footer__inner">
         <div className="site-footer__brand">
           <div className="site-footer__brand-row">
-            {logoSrc ? (
-              <img src={logoSrc} alt={logoAlt} className="site-footer__logo" />
-            ) : null}
+            <img src={logoSymbol} alt={logoAlt} className="site-footer__logo site-footer__logo-symbol" />
             <div>
               <h3>Nexus Imports </h3>
               <p>Subscribe</p>

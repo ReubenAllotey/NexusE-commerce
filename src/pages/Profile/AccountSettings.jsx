@@ -284,14 +284,6 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
     }
   };
 
-  const handleEmailSectionSubmit = (event) => {
-    event.preventDefault();
-    setError("");
-    setProfileMessage("");
-    setPasswordMessage("");
-    setProfileMessage("Email is read-only and managed by Supabase Auth.");
-  };
-
   const handleUpdatePassword = async (event) => {
     event.preventDefault();
     setError("");
@@ -584,11 +576,11 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
             <div className="account-settings-panel__header">
               <div>
                 <p>Login Information</p>
-                <h2>Update email</h2>
+                <h2>Email address</h2>
               </div>
             </div>
 
-            <form className="account-settings-form" onSubmit={handleEmailSectionSubmit}>
+            <div className="account-settings-form">
               <label className="account-settings-field">
                 <span>Email</span>
                 <input
@@ -597,22 +589,9 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                   value={loginForm.email}
                   readOnly
                   aria-readonly="true"
-                  placeholder="Managed by Supabase Auth"
                 />
               </label>
-
-              <p className="account-settings-message">
-                Email is read-only and managed by Supabase Auth.
-              </p>
-
-              <button
-                type="submit"
-                className="account-settings-button account-settings-button--ghost"
-                disabled
-              >
-                Managed by Supabase Auth
-              </button>
-            </form>
+            </div>
           </section>
 
           <section className="account-settings-panel">

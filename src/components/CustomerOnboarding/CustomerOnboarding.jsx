@@ -295,7 +295,12 @@ function CustomerOnboarding({ authReady = false, authUser = null }) {
         aria-label="Close onboarding dialog"
         onClick={modal === "signin" ? dismissSignin : modal === "install" ? dismissInstall : dismissNotifications}
       />
-      <section className="customer-onboarding__dialog" role="dialog" aria-modal="true" aria-labelledby="customer-onboarding-title">
+      <section
+        className={`customer-onboarding__dialog${modal === "signin" ? " customer-onboarding__dialog--signin" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="customer-onboarding-title"
+      >
         <button
           ref={closeButtonRef}
           type="button"

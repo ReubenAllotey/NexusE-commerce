@@ -250,6 +250,14 @@ function CategoryIcon({ kind }) {
         <circle cx="17" cy="17" r="1.5" />
       </>
     ),
+    package: (
+      <>
+        <path d="m4 8 8-4 8 4-8 4-8-4Z" />
+        <path d="M4 8v8l8 4 8-4V8" />
+        <path d="M12 12v8" />
+        <path d="m8 6 8 4" />
+      </>
+    ),
     shield: (
       <>
         <path d="M12 2 5 5v6c0 5 3.6 9.7 7 11 3.4-1.3 7-6 7-11V5l-7-3Z" />
@@ -560,7 +568,7 @@ function AnnouncementCard({ announcement }) {
 
 function ServiceCard({ icon, title, copy }) {
   return (
-    <article className="service-card">
+    <article className={`service-card service-card--${icon}`}>
       <span className="service-card__icon">
         <CategoryIcon kind={icon} />
       </span>
@@ -575,22 +583,22 @@ function ServiceCard({ icon, title, copy }) {
 const serviceItems = [
   {
     icon: "truck",
-    title: "FAST DELIVERY",
+    title: "Fast Delivery",
     copy: "Delivery is done to your door step",
   },
   {
     icon: "headphones",
-    title: "24/7 CUSTOMER SERVICE",
+    title: "24/7 Customer Service",
     copy: "Friendly 24/7 customer support",
   },
   {
     icon: "shield",
-    title: "SECURED PAYMENT",
+    title: "Secure Payment",
     copy: "Different payment method accepted",
   },
   {
-    icon: "watch",
-    title: "EASY TRACKING",
+    icon: "package",
+    title: "Easy Tracking",
     copy: "Follow your order from checkout to delivery",
   },
 ];

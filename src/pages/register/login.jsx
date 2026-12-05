@@ -327,7 +327,7 @@ function Login() {
               </div>
             </label>
 
-            <div className="auth-form__row">
+            <div className="auth-form__row auth-form__row--login-options">
               <label className="auth-form__check">
                 <input
                   type="checkbox"
