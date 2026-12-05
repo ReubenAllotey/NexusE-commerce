@@ -139,6 +139,7 @@ function PasswordSetup() {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    authPasswordUpdatedRef.current = false;
     setPasswordForm((current) => ({
       ...current,
       [name]: value,
@@ -170,6 +171,7 @@ function PasswordSetup() {
 
     setIsSubmitting(true);
 
+    let stage = "session";
     try {
       const { data: currentSession } = await supabase.auth.getSession();
       const token = currentSession?.session?.access_token || sessionAccessToken || (await getAccessToken()).accessToken;
@@ -179,7 +181,9 @@ function PasswordSetup() {
       }
 
       if (!authPasswordUpdatedRef.current) {
+        stage = "maintenance";
         await assertCustomerWritesEnabled();
+        stage = "password";
         const { error: updateError } = await supabase.auth.updateUser({
           password: newPassword,
         });
@@ -190,6 +194,7 @@ function PasswordSetup() {
         authPasswordUpdatedRef.current = true;
       }
 
+      stage = "activation";
       const { data: refreshedSession } = await supabase.auth.getSession();
       const refreshedToken = refreshedSession?.session?.access_token || token;
 
@@ -210,6 +215,7 @@ function PasswordSetup() {
         throw new Error(payload?.message || "Unable to finish password setup right now.");
       }
 
+      await supabase.auth.refreshSession();
       setPasswordForm({
         newPassword: "",
         confirmPassword: "",
@@ -221,12 +227,21 @@ function PasswordSetup() {
       }, 800);
     } catch (setupError) {
       const errorMessage = String(setupError?.message || "");
-      if (/different from the old password/i.test(errorMessage)) {
+      const code = String(setupError?.code || "");
+      if (["weak_password", "validation_failed"].includes(code)) {
+        setError("Choose a stronger password that meets the account password requirements.");
+      } else if (["session_not_found", "otp_expired", "refresh_token_not_found", "bad_jwt"].includes(code) || stage === "session") {
+        setError(INVALID_RESET_MESSAGE);
+      } else if (code === "reauthentication_needed" || code === "reauthentication_not_valid") {
+        setError("Your recovery session needs reauthentication. Request a fresh password reset link and open it before saving.");
+      } else if (stage === "maintenance") {
+        setError("Password changes are temporarily unavailable. Please try again shortly.");
+      } else if (/different from the old password/i.test(errorMessage)) {
         setError("Choose a new password that is different from your previous password.");
       } else if (authPasswordUpdatedRef.current || setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
         setError("Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else {
-        setError("Unable to finish password setup right now. Please try again.");
+        setError("Unable to finish password setup right now. Please try again. (Password update: " + (/^[a-z_]{1,60}$/.test(code) ? code : "unknown") + ").");
       }
     } finally {
       setIsSubmitting(false);
@@ -289,7 +304,7 @@ function PasswordSetup() {
         </form>
 
         <p className="auth-switch">
-          Already set your password? <Link to="/register/login">Sign in</Link>
+          Already set your password? <Link to="/register/login">Sign in</Link> · <Link to="/register/forgot-password">Request a new link</Link>
         </p>
       </section>
     </main>

@@ -65,3 +65,17 @@ test("forgot-password and guest password setup are both routed without changing 
   assert.match(signup, /supabase\.auth\.verifyOtp/);
   assert.match(signup, /type: "signup"/);
 });
+
+test("profile consumers read the persisted password requirement rather than stale auth metadata", () => {
+  for (const source of [app, login, accountSettings]) {
+    assert.match(source, /role, account_type, status, must_change_password, created_at/);
+  }
+  assert.match(setup, /supabase\.auth\.refreshSession\(\)/);
+});
+
+test("password setup distinguishes safe error categories and supports fresh link requests", () => {
+  assert.match(setup, /weak_password/);
+  assert.match(setup, /reauthentication_needed/);
+  assert.match(setup, /stage === "maintenance"/);
+  assert.match(setup, /Request a new link/);
+});

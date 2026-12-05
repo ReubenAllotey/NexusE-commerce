@@ -208,7 +208,7 @@ function Login() {
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, created_at, updated_at",
+          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, must_change_password, created_at, updated_at",
         )
         .eq("id", data.session.user.id)
         .maybeSingle();

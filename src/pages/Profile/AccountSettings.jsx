@@ -104,7 +104,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
       const { data, error: profileError } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, created_at, updated_at",
+          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, must_change_password, created_at, updated_at",
         )
         .eq("id", userId)
         .maybeSingle();
@@ -256,7 +256,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
         })
         .eq("id", profile.id)
         .select(
-          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, created_at, updated_at",
+          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, must_change_password, created_at, updated_at",
         )
         .single();
 
