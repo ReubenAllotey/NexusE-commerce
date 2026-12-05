@@ -17399,13 +17399,56 @@ body[data-theme="dark"] .admin-product-form__variation-combination-card .admin-p
   }
 }
 
-/* Final homepage contact and footer refinements. */
-.home-page .contact-section {
-  padding-top: 64px;
+/* Homepage contact layout: space between sections, not inside a panel. */
+.home-page #testimonials {
+  padding-bottom: 0;
+}
+
+.home-page #contact {
+  margin-top: 96px;
+  padding-top: 0;
+  background: none;
   border: 0;
-  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.home-page #contact .contact-section__header {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.home-page #contact .contact-section__eyebrow {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
 }
+
+@media (max-width: 1024px) {
+  .home-page #contact {
+    margin-top: 64px;
+  }
+}
+
+@media (max-width: 768px) {
+  .home-page #contact {
+    margin-top: 48px;
+  }
+}
+
+body[data-theme="dark"] .home-page #contact .contact-section__eyebrow,
+body[data-theme="dark"] .home-page #contact .contact-section__header h3 {
+  color: #8fabff;
+}
+
+/* Footer refinements. */
 
 .home-page .site-footer {
   background: #1a2549;
@@ -17428,10 +17471,6 @@ body[data-theme="dark"] .admin-product-form__variation-combination-card .admin-p
 }
 
 @media (max-width: 768px) {
-  .home-page .contact-section {
-    padding-top: 40px;
-  }
-
   .home-page .site-footer__brand {
     transform: none;
   }
@@ -23887,7 +23926,7 @@ body[data-theme="dark"] :where(
     [class*="__sidebar"],
     [class*="__form"],
     [class*="__summary"],
-    [class*="__header"],
+    [class*="__header"]:not(#contact .contact-section__header),
     [class*="__menu"],
     [class*="__modal__panel"]
   ) {
@@ -23979,7 +24018,7 @@ body[data-theme="dark"] :where(
     .product-card,
     .shop-card,
     .category-card,
-    .contact-section,
+    .contact-section:not(#contact),
     .profile-sidebar,
     .profile-section,
     .addresses-summary__card,
@@ -28562,7 +28601,7 @@ body[data-theme="dark"] :where(
     .mobile-drawer__panel,
     .hero-banner,
     .home-import-banner,
-    .contact-section,
+    .contact-section:not(#contact),
     .product-card,
     .shop-card,
     .category-card,
@@ -28637,7 +28676,7 @@ body[data-theme="dark"] :where(
 body[data-theme="dark"] :where(
     .hero-banner,
     .home-import-banner,
-    .contact-section,
+    .contact-section:not(#contact),
     .auth-page .auth-panel--visual,
     .auth-page .auth-visual__art,
     .product-card__media,
@@ -29035,7 +29074,7 @@ body[data-theme="dark"] .product-view__content h1,
 body[data-theme="dark"] .hero-banner h1,
 body[data-theme="dark"] .home-import-banner__copy h2,
 body[data-theme="dark"] .contact-section__header h2,
-body[data-theme="dark"] .contact-section__header h3,
+body[data-theme="dark"] .contact-section__header h3:not(#contact h3),
 body[data-theme="dark"] .auth-page .auth-card__header h1,
 body[data-theme="dark"] .auth-page .auth-card__header h2,
 body[data-theme="dark"] .auth-page .auth-visual__text h2,
