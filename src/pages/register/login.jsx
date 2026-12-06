@@ -5,6 +5,7 @@ import {
   setRememberSession,
   supabase,
 } from "../../lib/supabaseClient";
+import { completeGuestActivation } from "../../lib/guestActivation";
 import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 import { saveSessionUser } from "./authStorage";
 import {
@@ -205,20 +206,9 @@ function Login() {
         throw new Error("Unable to restore your session. Please sign in again.");
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select(
-          "id, full_name, email, phone_number, photo_url, date_of_birth, gender, role, account_type, status, must_change_password, created_at, updated_at",
-        )
-        .eq("id", data.session.user.id)
-        .maybeSingle();
-
-      if (profileError) {
-        throw profileError;
-      }
-
-      if (!profile) {
-        throw new Error("We signed you in, but your profile could not be loaded.");
+      const profile = await completeGuestActivation(supabase, data.session, assertCustomerWritesEnabled);
+      if (profile.account_type === "guest" && profile.must_change_password === false) {
+        await supabase.auth.refreshSession();
       }
 
       saveSessionUser({

@@ -67,7 +67,7 @@ test("forgot-password and guest password setup are both routed without changing 
 });
 
 test("profile consumers read the persisted password requirement rather than stale auth metadata", () => {
-  for (const source of [app, login, accountSettings]) {
+  for (const source of [app, fs.readFileSync(path.join(root, "src/lib/guestActivation.js"), "utf8"), accountSettings]) {
     assert.match(source, /role, account_type, status, must_change_password, created_at/);
   }
   assert.match(setup, /supabase\.auth\.refreshSession\(\)/);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
+import { completeGuestActivation } from "../../lib/guestActivation";
 import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 
 const INVALID_RESET_MESSAGE =
@@ -132,27 +133,17 @@ function PasswordSetup() {
       }
 
       stage = "activation";
-      const { data: refreshedSession } = await supabase.auth.getSession();
-      const refreshedToken = refreshedSession?.session?.access_token;
-      if (!refreshedToken || refreshedSession.session.user.id !== recoveryUserId.current) throw new Error(INVALID_RESET_MESSAGE);
-
-      const response = await fetch("/api/account/change-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${refreshedToken}`,
-        },
-        body: JSON.stringify({
-          newPassword,
-        }),
+      // Establish a fresh password-authenticated session after updating Auth.
+      // Do not pass a possibly revoked recovery token to a second login.
+      const { data: signedIn, error: signInError } = await supabase.auth.signInWithPassword({
+        email: sessionEmail,
+        password: newPassword,
       });
-
-      const payload = await response.json().catch(() => ({}));
-
-      if (!response.ok || payload?.ok === false) {
-        throw new Error(payload?.message || "Unable to finish password setup right now.");
+      if (signInError || signedIn?.session?.user?.id !== recoveryUserId.current) {
+        throw new Error("Your saved password could not be confirmed. Please sign in again.");
       }
-
+      const profile = await completeGuestActivation(supabase, signedIn.session, assertCustomerWritesEnabled);
+      if (profile.must_change_password === true) throw new Error("Guest account activation is incomplete.");
       await supabase.auth.refreshSession();
       setPasswordForm({
         newPassword: "",
@@ -176,6 +167,8 @@ function PasswordSetup() {
         setError("Password changes are temporarily unavailable. Please try again shortly.");
       } else if (/different from the old password/i.test(errorMessage)) {
         setError("Choose a new password that is different from your previous password.");
+      } else if (stage === "activation" && authPasswordUpdatedRef.current) {
+        setError("Your password may have been updated. Sign in using your new password to finish account setup. " + (errorMessage.startsWith("Password sign-in succeeded, but guest activation failed") ? errorMessage : ""));
       } else if (authPasswordUpdatedRef.current || setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
         setError("Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else {
