@@ -17636,65 +17636,6 @@ body[data-theme="dark"] .home-page .site-footer {
   overscroll-behavior: contain;
 }
 
-.customer-onboarding__dialog--signin {
-  width: 448px;
-  height: 345.333px;
-  max-width: calc(100vw - 2rem);
-  max-height: calc(100dvh - 2rem);
-  box-sizing: border-box;
-  padding: 1.25rem 24px 1rem;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__icon {
-  width: 48px;
-  height: 48px;
-  margin-bottom: 0.55rem;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__icon svg {
-  width: 1.65rem;
-  height: 1.65rem;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__eyebrow {
-  margin-bottom: 0.25rem;
-}
-
-.customer-onboarding__dialog--signin h2 {
-  max-width: none;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.customer-onboarding__dialog--signin p {
-  max-width: 398.666px;
-  margin: 0.55rem auto 0.75rem;
-  line-height: 1.45;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__primary,
-.customer-onboarding__dialog--signin .customer-onboarding__secondary {
-  width: 398.666px;
-  max-width: 100%;
-  box-sizing: border-box;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__primary {
-  height: 40px;
-  min-height: 40px;
-  margin-top: 0.35rem;
-}
-
-.customer-onboarding__dialog--signin .customer-onboarding__secondary {
-  height: 36px;
-  min-height: 36px;
-  margin-top: 0.25rem;
-}
-
 @media (max-width: 540px) {
   .auth-page .auth-form__row.auth-form__row--login-options {
     gap: 0.5rem;
@@ -17704,18 +17645,6 @@ body[data-theme="dark"] .home-page .site-footer {
     flex: 0 0 44px !important;
     height: 44px;
     min-height: 44px;
-  }
-
-  .customer-onboarding__dialog--signin {
-    width: calc(100vw - 2rem);
-    height: auto;
-    min-height: 345.333px;
-    max-height: calc(100dvh - 1rem);
-    padding: 1.15rem 1rem 1rem;
-  }
-
-  .customer-onboarding__dialog--signin h2 {
-    white-space: normal;
   }
 }
 
@@ -36694,6 +36623,105 @@ body[data-theme="dark"] .customer-onboarding__help-copy {
   .customer-onboarding__dialog {
     padding: 2rem 1.15rem 1.25rem;
     border-radius: 18px;
+  }
+}
+
+/* Compact sign-in and install prompts share the approved card dimensions.
+   Keep the notification and installation-help dialogs on their own layouts. */
+.customer-onboarding__dialog.customer-onboarding__dialog--compact {
+  box-sizing: border-box;
+  width: 448px;
+  max-width: min(100%, calc(100vw - 32px));
+  min-width: 0;
+  height: 345.333px;
+  max-height: calc(100dvh - 32px);
+  padding: 24px 23.666px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.customer-onboarding__dialog--compact::-webkit-scrollbar {
+  display: none;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: 0 0 4px;
+  border-radius: 16px;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__eyebrow {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.customer-onboarding__dialog--compact h2 {
+  max-width: 100%;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.customer-onboarding__dialog--compact p:not(.customer-onboarding__eyebrow) {
+  width: 100%;
+  max-width: 398.666px;
+  margin: 4px 0 8px;
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__primary,
+.customer-onboarding__dialog--compact .customer-onboarding__secondary {
+  box-sizing: border-box;
+  flex: none;
+  width: 398.666px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__primary {
+  height: 40px;
+  min-height: 40px;
+}
+
+.customer-onboarding__dialog--compact .customer-onboarding__secondary {
+  height: 36px;
+  min-height: 36px;
+}
+
+@media (max-width: 479px) {
+  .customer-onboarding__dialog.customer-onboarding__dialog--compact {
+    padding: 20px 16px;
+    height: auto;
+    min-height: min(345.333px, calc(100dvh - 32px));
+  }
+}
+
+/* Short viewports can scroll via touch or keyboard without clipping controls. */
+@media (max-height: 390px) {
+  .customer-onboarding__dialog.customer-onboarding__dialog--compact {
+    justify-content: flex-start;
+    padding-block: 16px;
   }
 }
 

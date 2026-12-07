@@ -296,7 +296,7 @@ function CustomerOnboarding({ authReady = false, authUser = null }) {
         onClick={modal === "signin" ? dismissSignin : modal === "install" ? dismissInstall : dismissNotifications}
       />
       <section
-        className={`customer-onboarding__dialog${modal === "signin" ? " customer-onboarding__dialog--signin" : ""}`}
+        className={`customer-onboarding__dialog${modal === "signin" || modal === "install" ? " customer-onboarding__dialog--compact" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="customer-onboarding-title"
