@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { documentMoney, normalizeManualDocument } from "../../lib/manualDocuments";
+import { useProducts, resolveProductPrice } from "../Products/productData";
+import { CUSTOM_ITEM, newDocumentItem, combinationLabel, resolveDocumentItem, prepareDocumentDraft } from "../../lib/manualDocumentCatalog";
 import logo from "../../assets/images/nexusLogomain.png";
 import "./manualDocuments.css";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Accra", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const blank = () => ({ id: crypto.randomUUID(), kind: "invoice", issueDate: today(), dueDate: today(), customerName: "", email: "", phone: "", address: "", items: [{ description: "", quantity: "1", price: "" }], shipping: "0", discount: "0", paid: "0", paymentMethod: "", reference: "", notes: "Thank you for shopping with us." });
+const blank = () => ({ id: crypto.randomUUID(), kind: "invoice", issueDate: today(), dueDate: today(), customerName: "", email: "", phone: "", address: "", items: [newDocumentItem()], shipping: "0", discount: "0", paid: "0", paymentMethod: "", reference: "", notes: "Thank you for shopping with us." });
 const asDraft = (row) => {
   const d = row.document;
   return { ...d, id: row.id, dueDate: d.dueDate || d.issueDate, shipping: String(d.shippingMinor / 100), discount: String(d.discountMinor / 100), paid: String(d.paidMinor / 100), items: d.items.map(i => ({ description: i.description, quantity: String(i.quantity), price: String(i.unitMinor / 100) })) };
@@ -33,6 +35,8 @@ function Preview({ d, reference }) {
 }
 export default function ManualDocuments() {
   const [draft,setDraft] = useState(blank);
+  const { products, loading: catalogLoading, error: catalogError, message: catalogMessage, refresh: refreshCatalog } = useProducts();
+  const catalog = products.filter(p => !p.deleted && p.status === "active");
   const [records,setRecords] = useState([]);
   const [issued,setIssued] = useState(null);
   const [busy,setBusy] = useState(false);
@@ -42,21 +46,25 @@ export default function ManualDocuments() {
   const lock = useRef(false);
   const update = (key,value)=>setDraft(d=>({...d,[key]:value}));
   const itemUpdate = (i,key,value)=>setDraft(d=>({...d,items:d.items.map((item,j)=>i===j?{...item,[key]:value}:item)}));
+  const selectProduct = (i, productId) => setDraft(d => ({...d, items: d.items.map((item,j) => j === i ? {...newDocumentItem(), productId, quantity: item.quantity, shippingPerUnit: productId === CUSTOM_ITEM ? "0" : ""} : item)}));
   async function load() {
     try { const result = await (await request()).json(); setRecords(result.documents); setHistoryError(""); }
     catch(e){ setHistoryError(e.message); }
     finally { setLoaded(true); }
   }
   useEffect(()=>{ void load(); },[]);
-  let preview = null;
-  try { preview = normalizeManualDocument(draft); } catch { /* incomplete draft */ }
+  let preview = null, prepared = null, validationMessage = "";
+  if (!issued) {
+    try { prepared = prepareDocumentDraft(draft, catalog, resolveProductPrice); preview = normalizeManualDocument(prepared); }
+    catch(e) { validationMessage = e.message; }
+  }
   async function issue(event) {
     event.preventDefault();
     if (lock.current || issued) return;
-    try { normalizeManualDocument(draft); } catch(e) { setError(e.message); return; }
+    try { normalizeManualDocument(prepareDocumentDraft(draft, catalog, resolveProductPrice)); } catch(e) { setError(e.message); return; }
     if (!window.confirm(draft.kind === "receipt" ? "Confirm you actually received the stated payment. Issue this manual receipt?" : "Issue this invoice? The saved document cannot be edited.")) return;
     lock.current=true; setBusy(true); setError("");
-    try { const result=await (await request("",{method:"POST",body:JSON.stringify(draft)})).json(); setIssued(result.record); await load(); }
+    try { const result=await (await request("",{method:"POST",body:JSON.stringify(prepared)})).json(); setIssued(result.record); await load(); }
     catch(e){setError(e.message);}
     finally{lock.current=false;setBusy(false);}
   }
@@ -83,11 +91,28 @@ export default function ManualDocuments() {
         <div className="md-switch">{["invoice","receipt"].map(kind=><button key={kind} type="button" aria-pressed={draft.kind===kind} className={draft.kind===kind?"selected":""} onClick={()=>update("kind",kind)}>{kind==="invoice"?"Invoice":"Receipt"}</button>)}</div>
         <div className="md-fields">{input("Issue date","issueDate","date",true)}{draft.kind==="invoice" && input("Due date","dueDate","date",true)}{input("Customer name","customerName","text",true,120)}{input("Email","email","email")}{input("Phone","phone","tel",false,40)}{input("Address","address","text",false,240)}</div>
         <h3>Items</h3>
-        {draft.items.map((item,i)=><div className="md-item" key={i}><label>Description<input required maxLength={180} value={item.description} onChange={e=>itemUpdate(i,"description",e.target.value)}/></label><div className="md-item-row"><label>Qty<input required type="number" min="1" max="9999" step="1" value={item.quantity} onChange={e=>itemUpdate(i,"quantity",e.target.value)}/></label><label>Unit price (GHS)<input required type="number" min="0" step="0.01" value={item.price} onChange={e=>itemUpdate(i,"price",e.target.value)}/></label><button type="button" aria-label={`Remove item ${i+1}`} disabled={draft.items.length===1} onClick={()=>setDraft(d=>({...d,items:d.items.filter((_,j)=>j!==i)}))}>×</button></div></div>)}
-        <button type="button" disabled={draft.items.length>=30} onClick={()=>setDraft(d=>({...d,items:[...d.items,{description:"",quantity:"1",price:""}]}))}>+ Add item</button>
-        <h3>Payment and totals</h3><div className="md-fields">{amount("Shipping (GHS)","shipping")}{amount("Discount (GHS)","discount")}{amount("Amount received (GHS)","paid")}<label>Payment method<select value={draft.paymentMethod} onChange={e=>update("paymentMethod",e.target.value)}><option value="">Select method</option>{["Cash","Mobile money","Bank transfer","Card","Other"].map(m=><option key={m}>{m}</option>)}</select></label>{input("Payment reference","reference","text",false,120)}</div>
+        {!issued && catalogLoading && <p className="md-help">Loading products… Custom items are still available.</p>}
+        {!issued && (catalogError || catalogMessage) && <p className="md-error">Product catalogue unavailable. <button type="button" onClick={refreshCatalog}>Retry</button> or use a custom item.</p>}
+        {draft.items.map((item,i)=>{
+          const product = catalog.find(p=>String(p.id)===item.productId);
+          const resolved = issued ? item : resolveDocumentItem(item,catalog,resolveProductPrice);
+          const custom = item.productId===CUSTOM_ITEM || !!issued;
+          const combinations = product?.variationCombinations ?? [];
+          return <div className="md-item" key={i}>
+            <div className="md-item-heading"><strong>Item {i+1}</strong><button type="button" aria-label={`Remove item ${i+1}`} disabled={draft.items.length===1} onClick={()=>setDraft(d=>({...d,items:d.items.filter((_,j)=>j!==i)}))}>×</button></div>
+            {!issued && <label>Product / description<select value={item.productId} onChange={e=>selectProduct(i,e.target.value)} required><option value="">Select a product</option><option value={CUSTOM_ITEM}>+ Custom item</option>{catalog.map(p=><option key={p.id} value={String(p.id)}>{p.name}</option>)}</select></label>}
+            {custom && <label>Description<input required maxLength={180} value={item.description} onChange={e=>itemUpdate(i,"description",e.target.value)}/></label>}
+            {!issued && product && combinations.length>0 && <label>Variation<select required value={item.combinationId} onChange={e=>itemUpdate(i,"combinationId",e.target.value)}><option value="">Select variation</option>{combinations.filter(c=>c.isActive).map(c=><option key={c.id} value={String(c.id)}>{combinationLabel(c)} — {documentMoney(Math.round(c.price*100))}</option>)}</select></label>}
+            {!issued && product && !combinations.length && (product.variationGroups??[]).map(group=><label key={group.id}>{group.groupName}{group.isRequired?" *":""}<select required={group.isRequired} value={item.options?.[group.id]??""} onChange={e=>itemUpdate(i,"options",{...item.options,[group.id]:e.target.value})}><option value="">{group.isRequired?"Select option":"None"}</option>{group.options.map(o=><option key={o.id} value={String(o.id)}>{o.label||o.value}</option>)}</select></label>)}
+            <div className="md-item-row"><label>Quantity<input required type="number" min="1" max="9999" step="1" value={item.quantity} onChange={e=>itemUpdate(i,"quantity",e.target.value)}/></label><label>Unit price (GHS)<input required type="number" min="0" step="0.01" readOnly={!custom} value={resolved.price} onChange={e=>itemUpdate(i,"price",e.target.value)}/></label></div>
+            {!issued && (product || custom) && <label>Shipping per unit (GHS)<input required type="number" min="0" step="0.01" readOnly={!custom && !resolved.shippingPending} value={resolved.shippingPerUnit} onChange={e=>itemUpdate(i,"shippingPerUnit",e.target.value)} placeholder="Enter confirmed fee"/>{resolved.shippingPending && <small className="md-pending">Catalogue shipping fee is pending. Enter the confirmed fee manually; 0 means free shipping.</small>}</label>}
+          </div>;
+        })}
+        <button type="button" disabled={draft.items.length>=30} onClick={()=>setDraft(d=>({...d,items:[...d.items,newDocumentItem()]}))}>+ Add item</button>
+        <h3>Payment and totals</h3><div className="md-fields"><label>Total shipping (GHS)<input type="text" readOnly value={issued ? draft.shipping : prepared?.shipping ?? ""} placeholder="Calculated from items"/><small>Quantity × shipping per unit</small></label>{amount("Discount (GHS)","discount")}{amount("Amount received (GHS)","paid")}<label>Payment method<select value={draft.paymentMethod} onChange={e=>update("paymentMethod",e.target.value)}><option value="">Select method</option>{["Cash","Mobile money","Bank transfer","Card","Other"].map(m=><option key={m}>{m}</option>)}</select></label>{input("Payment reference","reference","text",false,120)}</div>
         <label>Notes / payment instructions<textarea maxLength={500} rows={3} value={draft.notes} onChange={e=>update("notes",e.target.value)}/></label>
         </fieldset>
+        {!issued && !preview && <p className="md-help" role="status">{validationMessage}</p>}
         {!issued && <button className="md-primary" disabled={busy || !preview} type="submit">{busy?"Issuing…":`Issue ${draft.kind}`}</button>}
         {issued && <p role="status">Saved successfully: {number(issued)}</p>}
       </form>

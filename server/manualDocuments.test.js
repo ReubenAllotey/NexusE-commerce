@@ -7,3 +7,25 @@ test("invoice totals are exact without trusting supplied totals",()=>{const d=no
 test("receipts require a manually recorded payment and method",()=>{assert.throws(()=>normalizeManualDocument({...sample,kind:"receipt"}));assert.throws(()=>normalizeManualDocument({...sample,kind:"receipt",paid:"100"}));const d=normalizeManualDocument({...sample,kind:"receipt",paid:"100",paymentMethod:"Cash"});assert.equal(d.status,"Partially paid");assert.equal(d.balanceMinor,30500);});
 test("invalid values are rejected",()=>{for(const patch of [{paid:"406"},{discount:"500"},{shipping:"0.001"},{dueDate:"2026-12-01"},{issueDate:"2026-02-31"},{items:[{description:"x",quantity:0,price:"1"}]}])assert.throws(()=>normalizeManualDocument({...sample,...patch}));});
 test("branded invoice and receipt PDFs contain document identity and amounts",()=>{for(const kind of ["invoice","receipt"]){const d=normalizeManualDocument({...sample,kind,paid:kind==="receipt"?"405":"0",paymentMethod:"Cash"});const pdf=buildManualDocumentPdf({document:d,document_number:1});const text=pdf.toString("latin1");assert.ok(text.startsWith("%PDF"));assert.ok(text.includes("/Im1 Do"));assert.ok(text.includes(kind==="invoice"?"INV-2026-000001":"REC-2026-000001"));assert.ok(text.includes("GHS 405.00"));assert.ok(!text.includes("PAYMENT SUCCESSFUL"));}});
+
+import { CUSTOM_ITEM, newDocumentItem, prepareDocumentDraft, resolveDocumentItem } from "../src/lib/manualDocumentCatalog.js";
+const resolvePrice = (product, options) => options.find(o=>o.priceDelta>0)?.priceDelta ?? product.price;
+const catalog = [{id:"p",name:"Shoes",price:100,shippingFee:5,shippingFeeStatus:"ready",variationGroups:[],variationCombinations:[{id:"red",isActive:true,price:125,selectedOptions:[{groupName:"Color",label:"Red"}]},{id:"old",isActive:false,price:1,selectedOptions:[]}]},{id:"q",name:"Laptop",price:300,shippingFee:null,shippingFeeStatus:"pending",variationGroups:[],variationCombinations:[]}];
+test("catalogue combination uses exact price and shipping multiplied by quantity",()=>{
+  const d=prepareDocumentDraft({...sample,items:[{...newDocumentItem(),productId:"p",combinationId:"red",quantity:"2"},{...newDocumentItem(),productId:CUSTOM_ITEM,description:"Custom",price:"10",shippingPerUnit:"2",quantity:"3"}]},catalog,resolvePrice);
+  assert.equal(d.items[0].description,"Shoes — Color: Red");assert.equal(d.items[0].price,"125.00");assert.equal(d.shipping,"16.00");assert.equal(normalizeManualDocument(d).totalMinor,29600);
+});
+test("missing/inactive variations and unknown shipping cannot silently fall back",()=>{
+  const item={...newDocumentItem(),productId:"p",combinationId:"old"};
+  assert.throws(()=>prepareDocumentDraft({...sample,items:[item]},catalog,resolvePrice),/variation/);
+  const pending={...newDocumentItem(),productId:"q"};
+  assert.throws(()=>prepareDocumentDraft({...sample,items:[pending]},catalog,resolvePrice),/shipping fee/);
+  assert.equal(prepareDocumentDraft({...sample,items:[{...pending,shippingPerUnit:"0"}]},catalog,resolvePrice).shipping,"0.00");
+});
+test("legacy variation groups require selection and use existing price resolver",()=>{
+  const p={id:"legacy",name:"Phone",price:100,shippingFee:0,shippingFeeStatus:"ready",variationGroups:[{id:"size",groupName:"Storage",isRequired:true,options:[{id:"64",label:"64GB",priceDelta:120}]}]};
+  const base={...newDocumentItem(),productId:p.id};
+  assert.ok(resolveDocumentItem(base,[p],resolvePrice).problem);
+  const resolved=resolveDocumentItem({...base,options:{size:"64"}},[p],resolvePrice);
+  assert.equal(resolved.price,"120.00");assert.equal(resolved.shippingPerUnit,"0.00");
+});
