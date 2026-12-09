@@ -414,3 +414,67 @@ export function buildReceiptPdfBuffer(receipt = {}, items = []) {
   });
   return buildPdfDocument(pages.map((entry) => entry.commands), logo);
 }
+
+// Manual documents are separate from verified online order receipts.
+export function buildManualDocumentPdf(row) {
+  const d = row.document;
+  const logo = loadLogo();
+  const pages = [];
+  let page;
+  const title = d.kind === "receipt" ? "RECEIPT" : "INVOICE";
+  const number = `${d.kind === "receipt" ? "REC" : "INV"}-${d.issueDate.slice(0, 4)}-${String(row.document_number).padStart(6, "0")}`;
+  function newPage() {
+    page = { commands: [], y: 706 };
+    const c = page.commands;
+    if (logo) c.push("q 168 0 0 56 42 754 cm /Im1 Do Q");
+    else c.push(textCommand("NEXUS IMPORT HUB", 42, 780, 16, NAVY, "F2"));
+    c.push(textCommand(title, 350, 792, 24, NAVY, "F2"), textCommand(number, 350, 774, 10, NAVY), textCommand(d.status.toUpperCase(), 350, 758, 9, NAVY, "F2"));
+    c.push(lineCommand(42, 742, 553, 742, BLUE, 2));
+    c.push(lineCommand(42, 48, 553, 48), textCommand("Quality you can afford | Manual document", 42, 32, 8, MUTED), textCommand(`Page ${pages.length + 1}`, 490, 32, 8, MUTED));
+    page.ensureSpace = (height) => { if (page.y - height < 70) newPage(); return page; };
+    pages.push(page);
+    return page;
+  }
+  const money = (v) => formatMoney(v / 100);
+  newPage();
+  page = addText(page, `Issue date: ${d.issueDate}${d.dueDate ? "     Due date: " + d.dueDate : ""}`);
+  page.y -= 16;
+  const partyY = page.y;
+  page.commands.push(textCommand("FROM", 42, partyY, 10, BLUE, "F2"), textCommand("BILL TO", 300, partyY, 10, BLUE, "F2"));
+  page.commands.push(textCommand("Nexus Import Hub", 42, partyY - 18, 12, NAVY, "F2"), textCommand("Accra, Ghana", 42, partyY - 33, 10));
+  let customerY = partyY - 18;
+  for (const value of [d.customerName, d.email, d.phone, d.address].filter(Boolean)) {
+    for (const line of value.match(/.{1,38}(?:\s|$)|.{1,38}/g) || []) {
+      page.commands.push(textCommand(line.trim(), 300, customerY, 10));
+      customerY -= 13;
+    }
+  }
+  page.y = Math.min(partyY - 58, customerY - 16);
+  const header = () => {
+    page.commands.push(rectCommand(42, page.y - 6, 511, 22, NAVY));
+    for (const [label, x] of [["Description", 50], ["Qty", 300], ["Unit price", 348], ["Amount", 450]]) page.commands.push(textCommand(label, x, page.y + 1, 9, [255,255,255], "F2"));
+    page.y -= 25;
+  };
+  page = page.ensureSpace(55); page.y -= 16; header();
+  for (const item of d.items) {
+    const lines = wrapText(item.description, 42);
+    const height = Math.max(24, lines.length * 12 + 10);
+    const prior = page;
+    page = page.ensureSpace(height + 25);
+    if (page !== prior) header();
+    lines.forEach((line, i) => page.commands.push(textCommand(line, 50, page.y - i * 12, 9)));
+    page.commands.push(textCommand(String(item.quantity), 300, page.y, 9), textCommand(money(item.unitMinor), 348, page.y, 9), textCommand(money(item.amountMinor), 450, page.y, 9));
+    page.y -= height;
+    page.commands.push(lineCommand(42, page.y + 8, 553, page.y + 8));
+  }
+  page = page.ensureSpace(166);
+  page.y -= 12;
+  for (const [label, value] of [["Subtotal", d.subtotalMinor], ["Shipping", d.shippingMinor], ["Discount", d.discountMinor], ["Total", d.totalMinor], ["Amount received", d.paidMinor], ["Balance due", d.balanceMinor]]) {
+    const highlight = label === (d.kind === "receipt" ? "Amount received" : "Balance due");
+    if (highlight) page.commands.push(rectCommand(290, page.y - 6, 263, 20, LIGHT_BLUE));
+    page.commands.push(textCommand(label, 300, page.y, 10, NAVY, "F2"), textCommand(money(value), 450, page.y, 10, NAVY, "F2")); page.y -= 22;
+  }
+  if (d.paidMinor) { page = addSection(page, "Payment recorded manually"); page = addText(page, `${d.paymentMethod}${d.reference ? " | " + d.reference : ""}`); }
+  if (d.notes) { page = addSection(page, "Notes / payment instructions"); page = addText(page, d.notes); }
+  return buildPdfDocument(pages.map(p => p.commands), logo);
+}

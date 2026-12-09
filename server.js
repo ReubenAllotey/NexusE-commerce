@@ -1,3 +1,4 @@
+import { normalizeManualDocument } from "./src/lib/manualDocuments.js";
 import crypto from "node:crypto";
 import { compactGuestCheckoutRows } from "./src/shared/guestCheckoutPayload.js";
 import fs from "node:fs";
@@ -28,7 +29,7 @@ import {
   evaluateShippingNoticeEligibility,
   summarizeShippingNoticeResults,
 } from "./server/services/shippingNoticeEligibility.js";
-import { buildReceiptPdfBuffer as buildBrandedReceiptPdfBuffer } from "./server/receiptPdf.js";
+import { buildManualDocumentPdf, buildReceiptPdfBuffer as buildBrandedReceiptPdfBuffer } from "./server/receiptPdf.js";
 import {
   convertCnyToGhs,
   fetchCnyGhsRate,
@@ -1880,6 +1881,38 @@ async function getActiveAdminForRequest(req) {
     return { ok: false, status: 403, message: "Only active administrators can manage exchange rates." };
   }
   return { ok: true, user: authResult.user, profile: profileResult.profile };
+}
+
+async function handleManualDocuments(req, res, id = null) {
+  const admin = await getActiveAdminForRequest(req);
+  if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." });
+  if (id) {
+    const { data, error } = await supabaseAdmin.from("manual_documents").select("*").eq("id", id).maybeSingle();
+    if (error || !data) return sendJson(res, error ? 503 : 404, { ok: false, message: "Document unavailable." });
+    const pdf = buildManualDocumentPdf(data);
+    res.writeHead(200, { "Content-Type": "application/pdf", "Content-Length": pdf.length, "Content-Disposition": `inline; filename="nexus-${data.document.kind}-${data.document_number}.pdf"`, "Cache-Control": "no-store" });
+    return res.end(pdf);
+  }
+  if (req.method === "GET") {
+    const { data, error } = await supabaseAdmin.from("manual_documents").select("*").order("document_number", { ascending: false }).limit(100);
+    return sendJson(res, error ? 503 : 200, error ? { ok: false, message: "Document history unavailable. Ensure the manual documents migration is applied." } : { ok: true, documents: data }, { "Cache-Control": "no-store" });
+  }
+  if (isDatabaseResetModeEnabled()) return sendJson(res, 503, { ok: false, message: "Document creation is paused." });
+  const input = normalizePayload(await readJsonBody(req));
+  let document;
+  try { document = normalizeManualDocument(input); } catch (error) { return sendJson(res, 400, { ok: false, message: error.message }); }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id || "")) return sendJson(res, 400, { ok: false, message: "Invalid document request ID." });
+  const { data, error } = await supabaseAdmin.from("manual_documents").insert({ id: input.id, created_by: admin.user.id, document }).select("*").single();
+  if (!error) return sendJson(res, 201, { ok: true, record: data });
+  if (error.code === "23505") {
+    const existing = await supabaseAdmin.from("manual_documents").select("*").eq("id", input.id).eq("created_by", admin.user.id).maybeSingle();
+    if (existing.data) {
+      const prior = existing.data.document;
+      if (Object.keys(document).every(key => JSON.stringify(prior[key]) === JSON.stringify(document[key]) || (key === "items" && prior.items?.length === document.items.length && document.items.every((item, index) => Object.keys(item).every(k => prior.items[index]?.[k] === item[k]))))) return sendJson(res, 200, { ok: true, record: existing.data });
+      return sendJson(res, 409, { ok: false, message: "This request already issued a different document. Refresh history and start a new document." });
+    }
+  }
+  return sendJson(res, 503, { ok: false, message: "Unable to save document. Retry without starting a new document." });
 }
 
 async function loadExchangeRateSettings() {
@@ -10001,6 +10034,15 @@ export function createHttpServer() {
     return;
   }
 
+  if (pathname === "/api/admin/manual-documents" && ["GET", "POST"].includes(req.method)) {
+    await handleManualDocuments(req, res);
+    return;
+  }
+  const manualPdfMatch = pathname.match(/^\/api\/admin\/manual-documents\/([0-9a-f-]{36})\/pdf$/i);
+  if (manualPdfMatch && req.method === "GET") {
+    await handleManualDocuments(req, res, manualPdfMatch[1]);
+    return;
+  }
   if (pathname === "/api/admin/exchange-rates" && req.method === "GET") {
     await handleAdminExchangeRates(req, res);
     return;

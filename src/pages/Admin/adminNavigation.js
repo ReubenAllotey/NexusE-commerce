@@ -1,6 +1,7 @@
 export const adminNavItems = [
   { to: "/admin/dashboard", label: "Dashboard" },
   { to: "/admin/orders", label: "Orders" },
+  { to: "/admin/manual-documents", label: "Invoices & Receipts" },
   { to: "/admin/batch-management", label: "Batch Management" },
   { to: "/admin/batch-summary", label: "Batch Summary" },
   { to: "/admin/products", label: "Products" },

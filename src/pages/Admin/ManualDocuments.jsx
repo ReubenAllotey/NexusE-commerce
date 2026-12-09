@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "../../lib/supabaseClient";
+import { documentMoney, normalizeManualDocument } from "../../lib/manualDocuments";
+import logo from "../../assets/images/nexusLogomain.png";
+import "./manualDocuments.css";
+
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Accra", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const blank = () => ({ id: crypto.randomUUID(), kind: "invoice", issueDate: today(), dueDate: today(), customerName: "", email: "", phone: "", address: "", items: [{ description: "", quantity: "1", price: "" }], shipping: "0", discount: "0", paid: "0", paymentMethod: "", reference: "", notes: "Thank you for shopping with us." });
+const asDraft = (row) => {
+  const d = row.document;
+  return { ...d, id: row.id, dueDate: d.dueDate || d.issueDate, shipping: String(d.shippingMinor / 100), discount: String(d.discountMinor / 100), paid: String(d.paidMinor / 100), items: d.items.map(i => ({ description: i.description, quantity: String(i.quantity), price: String(i.unitMinor / 100) })) };
+};
+const number = (row) => `${row.document.kind === "receipt" ? "REC" : "INV"}-${row.document.issueDate.slice(0, 4)}-${String(row.document_number).padStart(6, "0")}`;
+async function request(path = "", options = {}) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  if (!token) throw new Error("Sign in as an administrator.");
+  const response = await fetch("/api/admin/manual-documents" + path, { ...options, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Unable to complete request.");
+  return response;
+}
+function Preview({ d, reference }) {
+  if (!d) return <div className="md-empty">Complete the required fields to see your document preview.</div>;
+  return <article className="md-paper">
+    <header className="md-paper-head"><img src={logo} alt="Nexus Import Hub"/><div><h2>{d.kind.toUpperCase()}</h2><strong>{reference}</strong><small>Issued: {d.issueDate}</small>{d.dueDate && <small>Due: {d.dueDate}</small>}<b className="md-status">{d.status}</b></div></header>
+    <div className="md-parties"><div><b>FROM</b><strong>Nexus Import Hub</strong><span>Accra, Ghana</span></div><div><b>BILL TO</b><strong>{d.customerName}</strong>{[d.email,d.phone,d.address].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div></div>
+    <div className="md-paper-table"><table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{d.items.map((item,i)=><tr key={i}><td>{item.description}</td><td>{item.quantity}</td><td>{documentMoney(item.unitMinor)}</td><td>{documentMoney(item.amountMinor)}</td></tr>)}</tbody></table></div>
+    <div className="md-totals">{[["Subtotal",d.subtotalMinor],["Shipping",d.shippingMinor],["Discount",d.discountMinor],["Total",d.totalMinor],["Amount received",d.paidMinor],["Balance due",d.balanceMinor]].map(([label,v])=><div key={label} className={label === (d.kind === "receipt" ? "Amount received" : "Balance due") ? "md-highlight" : ""}><span>{label}</span><strong>{documentMoney(v)}</strong></div>)}</div>
+    {d.paidMinor > 0 && <section className="md-note"><b>Manual payment recorded</b><p>{d.paymentMethod}{d.reference ? " · " + d.reference : ""}</p></section>}
+    {d.notes && <section className="md-note"><b>Notes / payment instructions</b><p>{d.notes}</p></section>}
+    <footer>Quality you can afford <small>Manual document · {d.kind === "invoice" ? "Not a payment receipt" : "Payment recorded by administrator"}</small></footer>
+  </article>;
+}
+export default function ManualDocuments() {
+  const [draft,setDraft] = useState(blank);
+  const [records,setRecords] = useState([]);
+  const [issued,setIssued] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [historyError,setHistoryError] = useState("");
+  const [loaded,setLoaded] = useState(false);
+  const lock = useRef(false);
+  const update = (key,value)=>setDraft(d=>({...d,[key]:value}));
+  const itemUpdate = (i,key,value)=>setDraft(d=>({...d,items:d.items.map((item,j)=>i===j?{...item,[key]:value}:item)}));
+  async function load() {
+    try { const result = await (await request()).json(); setRecords(result.documents); setHistoryError(""); }
+    catch(e){ setHistoryError(e.message); }
+    finally { setLoaded(true); }
+  }
+  useEffect(()=>{ void load(); },[]);
+  let preview = null;
+  try { preview = normalizeManualDocument(draft); } catch { /* incomplete draft */ }
+  async function issue(event) {
+    event.preventDefault();
+    if (lock.current || issued) return;
+    try { normalizeManualDocument(draft); } catch(e) { setError(e.message); return; }
+    if (!window.confirm(draft.kind === "receipt" ? "Confirm you actually received the stated payment. Issue this manual receipt?" : "Issue this invoice? The saved document cannot be edited.")) return;
+    lock.current=true; setBusy(true); setError("");
+    try { const result=await (await request("",{method:"POST",body:JSON.stringify(draft)})).json(); setIssued(result.record); await load(); }
+    catch(e){setError(e.message);}
+    finally{lock.current=false;setBusy(false);}
+  }
+  async function pdf(row, print=false) {
+    const tab = print ? window.open("about:blank","_blank") : null;
+    if(print && !tab){setError("Allow popups to open the printable PDF.");return;}
+    try {
+      if(tab) tab.opener=null;
+      const blob=await (await request(`/${row.id}/pdf`)).blob(); const url=URL.createObjectURL(blob);
+      if(tab) tab.location.href=url;
+      else { const a=document.createElement("a"); a.href=url; a.download=number(row)+".pdf"; a.click(); }
+      setTimeout(()=>URL.revokeObjectURL(url),120000);
+    }catch(e){tab?.close();setError(e.message);}
+  }
+  const input = (label,key,type="text",required=false,maxLength=160) => <label>{label}<input type={type} value={draft[key]} required={required} maxLength={maxLength} onChange={e=>update(key,e.target.value)}/></label>;
+  const amount = (label,key) => <label>{label}<input type="number" min="0" step="0.01" value={draft[key]} onChange={e=>update(key,e.target.value)}/></label>;
+  return <main className="md-admin">
+    <header className="md-title"><div><small>ADMIN OPERATIONS</small><h1>Invoices &amp; Receipts</h1><p>Create branded documents for manual and offline sales. These do not change online orders or payment records.</p></div><button type="button" className="md-primary" disabled={busy} onClick={()=>{if(issued || window.confirm("Start a new document and discard the current draft?")){setDraft(blank());setIssued(null);setError("");}}}>+ New document</button></header>
+    {error && <p className="md-error" role="alert">{error}</p>}
+    <div className="md-workspace">
+      <form className="md-editor md-panel" onSubmit={issue}>
+        <h2>Document information</h2>
+        <fieldset disabled={busy || !!issued}>
+        <div className="md-switch">{["invoice","receipt"].map(kind=><button key={kind} type="button" aria-pressed={draft.kind===kind} className={draft.kind===kind?"selected":""} onClick={()=>update("kind",kind)}>{kind==="invoice"?"Invoice":"Receipt"}</button>)}</div>
+        <div className="md-fields">{input("Issue date","issueDate","date",true)}{draft.kind==="invoice" && input("Due date","dueDate","date",true)}{input("Customer name","customerName","text",true,120)}{input("Email","email","email")}{input("Phone","phone","tel",false,40)}{input("Address","address","text",false,240)}</div>
+        <h3>Items</h3>
+        {draft.items.map((item,i)=><div className="md-item" key={i}><label>Description<input required maxLength={180} value={item.description} onChange={e=>itemUpdate(i,"description",e.target.value)}/></label><div className="md-item-row"><label>Qty<input required type="number" min="1" max="9999" step="1" value={item.quantity} onChange={e=>itemUpdate(i,"quantity",e.target.value)}/></label><label>Unit price (GHS)<input required type="number" min="0" step="0.01" value={item.price} onChange={e=>itemUpdate(i,"price",e.target.value)}/></label><button type="button" aria-label={`Remove item ${i+1}`} disabled={draft.items.length===1} onClick={()=>setDraft(d=>({...d,items:d.items.filter((_,j)=>j!==i)}))}>×</button></div></div>)}
+        <button type="button" disabled={draft.items.length>=30} onClick={()=>setDraft(d=>({...d,items:[...d.items,{description:"",quantity:"1",price:""}]}))}>+ Add item</button>
+        <h3>Payment and totals</h3><div className="md-fields">{amount("Shipping (GHS)","shipping")}{amount("Discount (GHS)","discount")}{amount("Amount received (GHS)","paid")}<label>Payment method<select value={draft.paymentMethod} onChange={e=>update("paymentMethod",e.target.value)}><option value="">Select method</option>{["Cash","Mobile money","Bank transfer","Card","Other"].map(m=><option key={m}>{m}</option>)}</select></label>{input("Payment reference","reference","text",false,120)}</div>
+        <label>Notes / payment instructions<textarea maxLength={500} rows={3} value={draft.notes} onChange={e=>update("notes",e.target.value)}/></label>
+        </fieldset>
+        {!issued && <button className="md-primary" disabled={busy || !preview} type="submit">{busy?"Issuing…":`Issue ${draft.kind}`}</button>}
+        {issued && <p role="status">Saved successfully: {number(issued)}</p>}
+      </form>
+      <section className="md-panel md-preview"><div className="md-preview-heading"><h2>{issued?"Issued document":"Live preview"}</h2>{issued && <div className="md-actions"><button type="button" onClick={()=>pdf(issued)}>Download PDF</button><button type="button" onClick={()=>pdf(issued,true)}>Print PDF</button></div>}</div><Preview d={issued?.document || preview} reference={issued?number(issued):"DRAFT — NOT ISSUED"}/></section>
+    </div>
+    <section className="md-panel md-history"><div className="md-preview-heading"><h2>Document history</h2><button type="button" onClick={load}>Refresh</button></div>{historyError?<p role="alert" className="md-error">{historyError}</p>:!loaded?<p>Loading…</p>:!records.length?<p>No manual documents yet.</p>:<><p>Latest 100 documents</p><div className="md-table-scroll"><table><thead><tr><th>Document</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{records.map(row=><tr key={row.id}><td>{number(row)}</td><td>{row.document.customerName}</td><td>{row.document.issueDate}</td><td>{documentMoney(row.document.totalMinor)}</td><td>{row.document.status}</td><td><div className="md-actions"><button disabled={busy} onClick={()=>{if(!issued && !window.confirm("Open this saved document and discard the current draft?"))return; setDraft(asDraft(row));setIssued(row);setError("");window.scrollTo({top:0,behavior:"smooth"});}}>View</button><button onClick={()=>pdf(row)}>PDF</button><button onClick={()=>pdf(row,true)}>Print</button></div></td></tr>)}</tbody></table></div></>}</section>
+  </main>;
+}

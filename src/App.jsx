@@ -81,6 +81,7 @@ import { loadCurrentBatch } from "./shared/batchStorage";
 import { disablePushNotifications } from "./shared/pushSubscription";
 
 const AdminDashboard = lazy(() => import("./pages/Admin/dashboard/adminDashboard"));
+const ManualDocuments = lazy(() => import("./pages/Admin/ManualDocuments"));
 const AdminOrdersPage = lazy(() => import("./pages/Admin/AdminOrdersPage"));
 const BatchSummaryPage = lazy(() => import("./pages/Admin/batchSummary/batchSummary"));
 const BatchManagementPage = lazy(() => import("./pages/Admin/batchManagement/batchManagement"));
@@ -578,6 +579,7 @@ function AppShell({
               />,
             )}
           />
+          <Route path="/admin/manual-documents" element={adminGuard(<ManualDocuments />)} />
           <Route
             path="/admin/batch-summary"
             element={adminGuard(<BatchSummaryPage orders={orders} />)}
