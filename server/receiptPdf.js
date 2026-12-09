@@ -452,7 +452,7 @@ export function buildManualDocumentPdf(row) {
   page.y = Math.min(partyY - 58, customerY - 16);
   const header = () => {
     page.commands.push(rectCommand(42, page.y - 6, 511, 22, NAVY));
-    for (const [label, x] of [["Description", 50], ["Qty", 300], ["Unit price", 348], ["Amount", 450]]) page.commands.push(textCommand(label, x, page.y + 1, 9, [255,255,255], "F2"));
+    for (const [label, x] of [["Description", 50], ["Quantity", 300], ["Unit price", 348], ["Amount", 450]]) page.commands.push(textCommand(label, x, page.y + 1, 9, [255,255,255], "F2"));
     page.y -= 25;
   };
   page = page.ensureSpace(55); page.y -= 16; header();

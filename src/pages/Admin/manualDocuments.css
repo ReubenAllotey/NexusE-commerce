@@ -31,3 +31,14 @@ body[data-theme="dark"] .admin-layout-page:has(.md-admin){background:#0b1220}
 body[data-theme="dark"] .md-admin{background:#0b1220}
 body[data-theme="dark"] .md-item{border-color:#334155}
 @media(max-width:1100px){.md-workspace{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep the quantity and monetary columns intact while descriptions wrap. */
+.md-paper-table table{table-layout:auto}
+.md-paper-table th:nth-child(n+2),.md-paper-table td:nth-child(n+2){white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.md-paper-table th:nth-child(2),.md-paper-table td:nth-child(2){text-align:center;width:1%;padding-inline:8px}
+.md-paper-table th:nth-child(n+3),.md-paper-table td:nth-child(n+3){text-align:right;width:1%}
+
+.md-share-panel{margin-top:18px;padding:16px;border:1px solid var(--md-border);border-radius:12px;display:grid;gap:10px;overflow-wrap:anywhere}
+.md-share-panel h3,.md-share-panel p{margin:0}
+.md-share-panel .md-actions a{display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;color:#0240cd;background:#fff;font-weight:600;text-decoration:none}
+.md-share-panel .md-primary{justify-self:start;max-width:100%;white-space:normal}

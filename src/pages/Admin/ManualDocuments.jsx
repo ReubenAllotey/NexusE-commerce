@@ -26,7 +26,7 @@ function Preview({ d, reference }) {
   return <article className="md-paper">
     <header className="md-paper-head"><img src={logo} alt="Nexus Import Hub"/><div><h2>{d.kind.toUpperCase()}</h2><strong>{reference}</strong><small>Issued: {d.issueDate}</small>{d.dueDate && <small>Due: {d.dueDate}</small>}<b className="md-status">{d.status}</b></div></header>
     <div className="md-parties"><div><b>FROM</b><strong>Nexus Import Hub</strong><span>Accra, Ghana</span></div><div><b>BILL TO</b><strong>{d.customerName}</strong>{[d.email,d.phone,d.address].filter(Boolean).map((v,i)=><span key={i}>{v}</span>)}</div></div>
-    <div className="md-paper-table"><table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{d.items.map((item,i)=><tr key={i}><td>{item.description}</td><td>{item.quantity}</td><td>{documentMoney(item.unitMinor)}</td><td>{documentMoney(item.amountMinor)}</td></tr>)}</tbody></table></div>
+    <div className="md-paper-table"><table><thead><tr><th>Description</th><th scope="col">Quantity</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{d.items.map((item,i)=><tr key={i}><td>{item.description}</td><td>{item.quantity}</td><td>{documentMoney(item.unitMinor)}</td><td>{documentMoney(item.amountMinor)}</td></tr>)}</tbody></table></div>
     <div className="md-totals">{[["Subtotal",d.subtotalMinor],["Shipping",d.shippingMinor],["Discount",d.discountMinor],["Total",d.totalMinor],["Amount received",d.paidMinor],["Balance due",d.balanceMinor]].map(([label,v])=><div key={label} className={label === (d.kind === "receipt" ? "Amount received" : "Balance due") ? "md-highlight" : ""}><span>{label}</span><strong>{documentMoney(v)}</strong></div>)}</div>
     {d.paidMinor > 0 && <section className="md-note"><b>Manual payment recorded</b><p>{d.paymentMethod}{d.reference ? " · " + d.reference : ""}</p></section>}
     {d.notes && <section className="md-note"><b>Notes / payment instructions</b><p>{d.notes}</p></section>}
@@ -44,6 +44,10 @@ export default function ManualDocuments() {
   const [historyError,setHistoryError] = useState("");
   const [loaded,setLoaded] = useState(false);
   const lock = useRef(false);
+  const shareLock = useRef(false);
+  const [shareDocument,setShareDocument] = useState(null);
+  const [shareBusy,setShareBusy] = useState(false);
+  const [shareMessage,setShareMessage] = useState("");
   const update = (key,value)=>setDraft(d=>({...d,[key]:value}));
   const itemUpdate = (i,key,value)=>setDraft(d=>({...d,items:d.items.map((item,j)=>i===j?{...item,[key]:value}:item)}));
   const selectProduct = (i, productId) => setDraft(d => ({...d, items: d.items.map((item,j) => j === i ? {...newDocumentItem(), productId, quantity: item.quantity, shippingPerUnit: productId === CUSTOM_ITEM ? "0" : ""} : item)}));
@@ -79,6 +83,38 @@ export default function ManualDocuments() {
       setTimeout(()=>URL.revokeObjectURL(url),120000);
     }catch(e){tab?.close();setError(e.message);}
   }
+  async function prepareShare(row) {
+    if (shareLock.current) return;
+    shareLock.current = true;
+    setShareBusy(true);
+    setShareMessage("");
+    setShareDocument({ row, file: null });
+    try {
+      const blob = await (await request(`/${row.id}/pdf`)).blob();
+      if (blob.type !== "application/pdf" || !blob.size) throw new Error("The PDF is unavailable.");
+      setShareDocument({ row, file: new File([blob], number(row)+".pdf", {type:"application/pdf"}) });
+    } catch(e) { setShareMessage(e.message); }
+    finally { shareLock.current=false; setShareBusy(false); }
+  }
+  async function shareFile() {
+    if (!shareDocument?.file || shareLock.current) return;
+    shareLock.current=true; setShareBusy(true); setShareMessage("");
+    try {
+      await navigator.share({files:[shareDocument.file],title:number(shareDocument.row)});
+      setShareMessage("Sharing panel completed. Confirm delivery in your messaging app.");
+    } catch(e) {
+      if(e.name!=="AbortError") setShareMessage("File sharing is unavailable. Download the PDF and attach it in WhatsApp or Telegram.");
+    } finally { shareLock.current=false; setShareBusy(false); }
+  }
+  function downloadSharedFile() {
+    const file=shareDocument?.file;
+    if (!file) return;
+    const url=URL.createObjectURL(file);
+    const link=document.createElement("a");
+    link.href=url; link.download=file.name; link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),120000);
+  }
+  const canShareFile = Boolean(shareDocument?.file && navigator.share && navigator.canShare?.({files:[shareDocument.file]}));
   const input = (label,key,type="text",required=false,maxLength=160) => <label>{label}<input type={type} value={draft[key]} required={required} maxLength={maxLength} onChange={e=>update(key,e.target.value)}/></label>;
   const amount = (label,key) => <label>{label}<input type="number" min="0" step="0.01" value={draft[key]} onChange={e=>update(key,e.target.value)}/></label>;
   return <main className="md-admin">
@@ -118,6 +154,19 @@ export default function ManualDocuments() {
       </form>
       <section className="md-panel md-preview"><div className="md-preview-heading"><h2>{issued?"Issued document":"Live preview"}</h2>{issued && <div className="md-actions"><button type="button" onClick={()=>pdf(issued)}>Download PDF</button><button type="button" onClick={()=>pdf(issued,true)}>Print PDF</button></div>}</div><Preview d={issued?.document || preview} reference={issued?number(issued):"DRAFT — NOT ISSUED"}/></section>
     </div>
-    <section className="md-panel md-history"><div className="md-preview-heading"><h2>Document history</h2><button type="button" onClick={load}>Refresh</button></div>{historyError?<p role="alert" className="md-error">{historyError}</p>:!loaded?<p>Loading…</p>:!records.length?<p>No manual documents yet.</p>:<><p>Latest 100 documents</p><div className="md-table-scroll"><table><thead><tr><th>Document</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{records.map(row=><tr key={row.id}><td>{number(row)}</td><td>{row.document.customerName}</td><td>{row.document.issueDate}</td><td>{documentMoney(row.document.totalMinor)}</td><td>{row.document.status}</td><td><div className="md-actions"><button disabled={busy} onClick={()=>{if(!issued && !window.confirm("Open this saved document and discard the current draft?"))return; setDraft(asDraft(row));setIssued(row);setError("");window.scrollTo({top:0,behavior:"smooth"});}}>View</button><button onClick={()=>pdf(row)}>PDF</button><button onClick={()=>pdf(row,true)}>Print</button></div></td></tr>)}</tbody></table></div></>}</section>
+    <section className="md-panel md-history"><div className="md-preview-heading"><h2>Document history</h2><button type="button" onClick={load}>Refresh</button></div>{historyError?<p role="alert" className="md-error">{historyError}</p>:!loaded?<p>Loading…</p>:!records.length?<p>No manual documents yet.</p>:<><p>Latest 100 documents</p><div className="md-table-scroll"><table><thead><tr><th>Document</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>{records.map(row=><tr key={row.id}><td>{number(row)}</td><td>{row.document.customerName}</td><td>{row.document.issueDate}</td><td>{documentMoney(row.document.totalMinor)}</td><td>{row.document.status}</td><td><div className="md-actions"><button disabled={busy} onClick={()=>{if(!issued && !window.confirm("Open this saved document and discard the current draft?"))return; setDraft(asDraft(row));setIssued(row);setError("");window.scrollTo({top:0,behavior:"smooth"});}}>View</button><button onClick={()=>pdf(row)}>PDF</button><button onClick={()=>pdf(row,true)}>Print</button><button type="button" className="md-primary" disabled={shareBusy} onClick={()=>prepareShare(row)}>Share</button></div></td></tr>)}</tbody></table></div></>}
+    {shareDocument && <section className="md-share-panel" aria-label="Share document">
+      <div className="md-preview-heading"><h3>Share {number(shareDocument.row)}</h3><button type="button" disabled={shareBusy} onClick={()=>{setShareDocument(null);setShareMessage("");}}>Close</button></div>
+      {shareBusy && !shareDocument.file && <p role="status">Preparing PDF…</p>}
+      {shareDocument.file && <>
+        <p>Share the PDF only with the intended customer. It contains their billing details.</p>
+        {canShareFile && <button type="button" className="md-primary" disabled={shareBusy} onClick={shareFile}>Share PDF — choose WhatsApp or Telegram</button>}
+        <p className="md-help">{canShareFile?"If your messaging app is not listed, download the PDF and attach it manually.":"This browser does not support direct PDF sharing. Download the PDF, then attach it in your messaging app."}</p>
+        <div className="md-actions"><button type="button" onClick={downloadSharedFile}>Download PDF</button><a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp</a><a href="https://web.telegram.org/" target="_blank" rel="noopener noreferrer">Open Telegram</a></div>
+      </>}
+      {shareMessage && <p role="status">{shareMessage}</p>}
+      {!shareBusy && !shareDocument.file && <button type="button" onClick={()=>prepareShare(shareDocument.row)}>Retry</button>}
+    </section>}
+    </section>
   </main>;
 }
