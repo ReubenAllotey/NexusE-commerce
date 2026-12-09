@@ -351,9 +351,9 @@ function OrderHistory({ orders = [], authUser = null }) {
 
         <div className="profile-order-filters profile-order-filters--history" aria-label="Order history filters">
           <label className="profile-order-filters__search"><span>Search orders</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Order reference or product" /></label>
-          <label><span>From</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label><span>To</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-          <label><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+          <label className="profile-order-filters__date"><span>From</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label className="profile-order-filters__date"><span>To</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+          <label className="profile-order-filters__sort"><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
         </div>
 
         {pageOrders.length > 0 ? (

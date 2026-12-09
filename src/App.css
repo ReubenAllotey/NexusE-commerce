@@ -10189,8 +10189,23 @@ body[data-theme="dark"] .location-picker__selected {
 
 @media (max-width: 640px) {
   .profile-page .profile-section { padding: 1rem; }
-  .profile-order-filters { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .profile-order-filters__search { grid-column: 1 / -1; }
+  .profile-order-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .profile-order-filters__search,
+  .profile-order-filters__date,
+  .profile-order-filters__sort { grid-column: 1 / -1; }
+  .profile-order-filters input[type="date"] {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 44px;
+    font-size: 16px;
+    text-align: left;
+  }
+  .profile-order-filters input[type="date"]::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: left;
+  }
   .orders-card__compact-summary { grid-template-columns: 1fr 1fr; }
   .orders-card__product-summary { grid-column: 1 / -1; }
   .profile-pagination { flex-wrap: wrap; }
