@@ -49,3 +49,10 @@ body[data-theme="dark"] .md-item{border-color:#334155}
 .md-more-menu button{text-align:left;white-space:nowrap;border:0}
 .md-more-menu button:hover{background:#e6efff}
 .md-paper-table th:first-child,.md-paper-table td:first-child{min-width:105px}
+
+/* Document history actions remain aligned and in a single row. */
+.md-history-actions{flex-wrap:nowrap;align-items:center;gap:6px;width:max-content}
+.md-history-actions button{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:38px;white-space:nowrap}
+.md-history-actions .md-more-button{min-width:38px;padding-inline:10px;font-size:20px;line-height:1}
+.md-history td:last-child{width:1%}
+.md-history .md-more-menu{width:max-content;margin-left:auto}
