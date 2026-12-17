@@ -75,7 +75,8 @@ function ShippingPayments({ orders, section }) {
   const [mode, setMode] = useState("full");
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
-  const formRef = useRef(null);
+  const dialogRef = useRef(null);
+  const productRef = useRef(null);
   const rows = orders.filter(order => !["cancelled","canceled"].includes(String(order.status).toLowerCase())).flatMap(order => (order.items || []).map(item => {
     const balance = shippingItemBalance(item);
     const paid = shippingMinor(item.shippingPaidAmount);
@@ -86,32 +87,68 @@ function ShippingPayments({ orders, section }) {
   }));
   const selected = rows.find(row => row.item.id === selection);
   function choose(id) { setSelection(id); setMode("full"); setAmount(""); setError(""); }
+  function openPayment(id = "") {
+    choose(id);
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    productRef.current?.focus();
+  }
+  function closePayment() {
+    dialogRef.current?.close();
+  }
   function pay(event) {
     event.preventDefault();
     try {
       if (!selected?.eligible) throw new Error("Select an item with an outstanding confirmed shipping fee.");
       const minor = validateShippingPaymentAmount(mode, amount, selected.balance);
       const params = new URLSearchParams({purpose:"shipping-balance",orderId:selected.order.id,itemId:selected.item.id,shippingMode:mode,amount:(minor/100).toFixed(2)});
+      closePayment();
       navigate(`/payment?${params}`);
     } catch (e) { setError(e.message); }
   }
   return <>
-    <section className="shipment-panel shipment-payment-panel" ref={formRef}>
-      <div className="shipment-panel__header"><div><h2>Pay shipping fee</h2><p>Select an ordered item and choose how much to pay.</p></div></div>
+    <div className="shipment-payment-trigger">
+      <button type="button" className="orders-card__button orders-card__button--primary" aria-haspopup="dialog" onClick={() => openPayment()}>
+        Pay Shipping Fee
+      </button>
+    </div>
+    <dialog ref={dialogRef} className="shipment-payment-dialog" aria-labelledby="shipping-payment-title" aria-describedby="shipping-payment-description">
+      <div className="shipment-payment-dialog__header">
+        <h2 id="shipping-payment-title">Pay shipping fee</h2>
+        <button type="button" className="shipment-payment-dialog__close" aria-label="Close shipping payment" onClick={closePayment}>×</button>
+      </div>
+      <p id="shipping-payment-description">Select an ordered item and choose how much to pay.</p>
       <form onSubmit={pay} noValidate className="shipment-payment-form">
-        <label>Product / order <span aria-hidden="true">*</span><select required value={selection} onChange={e=>choose(e.target.value)}><option value="">Select an item</option>{rows.filter(r=>r.eligible).map(r=><option key={r.item.id} value={r.item.id}>{r.item.name}{r.item.variant?.label ? ` — ${r.item.variant.label}` : ""} · {r.order.orderNumber} · {shippingMoney(r.balance)} due</option>)}</select></label>
-        {selected && <div className="shipment-payment-balance"><span>Shipping fee: <strong>{shippingMoney(selected.price)}</strong></span><span>Already paid: <strong>{shippingMoney(selected.paid)}</strong></span><span>Outstanding: <strong>{shippingMoney(selected.balance)}</strong></span></div>}
-        <fieldset><legend>Payment amount</legend><label><input type="radio" name="shipping-mode" checked={mode==="full"} onChange={()=>{setMode("full");setError("");}}/> Full amount</label><label><input type="radio" name="shipping-mode" checked={mode==="partial"} onChange={()=>{setMode("partial");setError("");}}/> Partial payment</label></fieldset>
-        {mode==="partial" && <label>Amount to pay (GHS) *<input required type="number" min="0.10" step="0.01" value={amount} onChange={e=>{setAmount(e.target.value);setError("");}} aria-invalid={Boolean(error)} placeholder="Enter amount"/></label>}
-        {error && <p className="payment-field__error" role="alert">{error}</p>}
-        {!rows.some(r=>r.eligible) && <p>No confirmed shipping fees are available for payment.</p>}
-        <button type="submit" className="orders-card__button orders-card__button--primary" disabled={!rows.some(r=>r.eligible)}>Pay shipping fee</button>
+        <label>
+          <span>Product / order <span className="shipment-payment-required" aria-hidden="true">*</span></span>
+          <select ref={productRef} required value={selection} onChange={e => choose(e.target.value)}>
+            <option value="">Select an item</option>
+            {rows.filter(r => r.eligible).map(r => <option key={r.item.id} value={r.item.id}>{r.item.name}{r.item.variant?.label ? ` — ${r.item.variant.label}` : ""} · {r.order.orderNumber} · {shippingMoney(r.balance)} due</option>)}
+          </select>
+        </label>
+        {selected && <div className="shipment-payment-balance">
+          <span>Shipping fee <strong>{shippingMoney(selected.price)}</strong></span>
+          <span>Already paid <strong>{shippingMoney(selected.paid)}</strong></span>
+          <span>Outstanding <strong>{shippingMoney(selected.balance)}</strong></span>
+        </div>}
+        <fieldset>
+          <legend>Payment amount</legend>
+          <label><input type="radio" name="shipping-mode" checked={mode === "full"} onChange={() => { setMode("full"); setError(""); }}/> Full amount</label>
+          <label><input type="radio" name="shipping-mode" checked={mode === "partial"} onChange={() => { setMode("partial"); setError(""); }}/> Partial payment</label>
+        </fieldset>
+        {mode === "partial" && <label>
+          <span>Amount to pay (GHS) <span className="shipment-payment-required" aria-hidden="true">*</span></span>
+          <input required type="number" min="0.10" step="0.01" value={amount} onChange={e => { setAmount(e.target.value); setError(""); }} aria-invalid={Boolean(error)} aria-describedby={error ? "shipping-payment-error" : undefined} placeholder="Enter amount"/>
+        </label>}
+        {error && <p id="shipping-payment-error" className="payment-field__error" role="alert">{error}</p>}
+        {!rows.some(r => r.eligible) && <p className="shipment-payment-empty">No confirmed shipping fees are available for payment.</p>}
+        <button type="submit" className="orders-card__button orders-card__button--primary" disabled={!rows.some(r => r.eligible)}>Continue to payment</button>
       </form>
-    </section>
+    </dialog>
     {section}
     <section className="shipment-panel">
       <div className="shipment-panel__header"><div><h2>Shipping payment history</h2><p>Shipping fees and balances for your order items.</p></div></div>
-      {!rows.length ? <p>No shipping payment records yet.</p> : <div className="shipment-payment-history"><table><thead><tr><th>Order reference</th><th>Product</th><th>Shipping fee</th><th>Paid</th><th>Outstanding</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.item.id || `${r.order.id}-${r.item.key}`}><td>{r.order.orderNumber}</td><td><div className="shipment-payment-product">{r.item.image && <img src={r.item.image} alt=""/>}<div><strong>{r.item.name}</strong>{r.item.variant?.label && <small>{r.item.variant.label}</small>}</div></div></td><td>{shippingMoney(r.price)}</td><td>{shippingMoney(r.paid)}</td><td>{shippingMoney(r.balance)}</td><td>{r.status}</td><td>{r.eligible ? <button type="button" className="orders-card__button orders-card__button--primary" onClick={()=>{choose(r.item.id);formRef.current?.scrollIntoView({behavior:"smooth",block:"start"});}}>Pay</button> : "—"}</td></tr>)}</tbody></table></div>}
+      {!rows.length ? <p>No shipping payment records yet.</p> : <div className="shipment-payment-history"><table><thead><tr><th>Order reference</th><th>Product</th><th>Shipping fee</th><th>Paid</th><th>Outstanding</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.item.id || `${r.order.id}-${r.item.key}`}><td>{r.order.orderNumber}</td><td><div className="shipment-payment-product">{r.item.image && <img src={r.item.image} alt=""/>}<div><strong>{r.item.name}</strong>{r.item.variant?.label && <small>{r.item.variant.label}</small>}</div></div></td><td>{shippingMoney(r.price)}</td><td>{shippingMoney(r.paid)}</td><td>{shippingMoney(r.balance)}</td><td>{r.status}</td><td>{r.eligible ? <button type="button" className="orders-card__button orders-card__button--primary" aria-haspopup="dialog" onClick={() => openPayment(r.item.id)}>Pay</button> : "—"}</td></tr>)}</tbody></table></div>}
     </section>
   </>;
 }
