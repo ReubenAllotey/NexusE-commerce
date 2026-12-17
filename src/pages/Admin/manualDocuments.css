@@ -42,3 +42,10 @@ body[data-theme="dark"] .md-item{border-color:#334155}
 .md-share-panel h3,.md-share-panel p{margin:0}
 .md-share-panel .md-actions a{display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;color:#0240cd;background:#fff;font-weight:600;text-decoration:none}
 .md-share-panel .md-primary{justify-self:start;max-width:100%;white-space:normal}
+
+.md-payment-details,.md-status-editor{grid-column:1/-1;display:grid;gap:6px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:#f1f5f9;color:#1a2549;font-size:13px;overflow-wrap:anywhere}
+.md-status-editor{margin-bottom:12px}.md-payment-details small,.md-status-editor small{font-size:12px}
+.md-more-menu{display:grid;gap:4px;margin-top:6px;padding:6px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;min-width:150px}
+.md-more-menu button{text-align:left;white-space:nowrap;border:0}
+.md-more-menu button:hover{background:#e6efff}
+.md-paper-table th:first-child,.md-paper-table td:first-child{min-width:105px}

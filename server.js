@@ -1886,7 +1886,7 @@ async function getActiveAdminForRequest(req) {
 async function handleManualDocuments(req, res, id = null) {
   const admin = await getActiveAdminForRequest(req);
   if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." });
-  if (id) {
+  if (id && req.method === "GET") {
     const { data, error } = await supabaseAdmin.from("manual_documents").select("*").eq("id", id).maybeSingle();
     if (error || !data) return sendJson(res, error ? 503 : 404, { ok: false, message: "Document unavailable." });
     const pdf = buildManualDocumentPdf(data);
@@ -1901,6 +1901,16 @@ async function handleManualDocuments(req, res, id = null) {
   const input = normalizePayload(await readJsonBody(req));
   let document;
   try { document = normalizeManualDocument(input); } catch (error) { return sendJson(res, 400, { ok: false, message: error.message }); }
+  if (id && req.method === "PATCH") {
+    if (!Number.isInteger(input.revision) || input.revision < 1) return sendJson(res, 400, { ok: false, message: "Refresh document history before editing." });
+    const current = await supabaseAdmin.from("manual_documents").select("*").eq("id", id).maybeSingle();
+    if (current.error || !current.data) return sendJson(res, current.error ? 503 : 404, { ok: false, message: "Document unavailable." });
+    if (current.data.document.kind !== document.kind || current.data.document.issueDate.slice(0, 4) !== document.issueDate.slice(0, 4)) return sendJson(res, 400, { ok: false, message: "Document type and issue year must remain unchanged to preserve its number." });
+    const { data, error } = await supabaseAdmin.rpc("revise_manual_document", { p_id: id, p_revision: input.revision, p_actor: admin.user.id, p_document: document });
+    if (error) return sendJson(res, 503, { ok: false, message: "Unable to revise document. Ensure the manual document revisions migration is applied." });
+    if (!data?.id) return sendJson(res, 409, { ok: false, message: "This document has changed. Refresh history and reopen the latest version." });
+    return sendJson(res, 200, { ok: true, record: data });
+  }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id || "")) return sendJson(res, 400, { ok: false, message: "Invalid document request ID." });
   const { data, error } = await supabaseAdmin.from("manual_documents").insert({ id: input.id, created_by: admin.user.id, document }).select("*").single();
   if (!error) return sendJson(res, 201, { ok: true, record: data });
@@ -10036,6 +10046,11 @@ export function createHttpServer() {
 
   if (pathname === "/api/admin/manual-documents" && ["GET", "POST"].includes(req.method)) {
     await handleManualDocuments(req, res);
+    return;
+  }
+  const manualEditMatch = pathname.match(/^\/api\/admin\/manual-documents\/([0-9a-f-]{36})$/i);
+  if (manualEditMatch && req.method === "PATCH") {
+    await handleManualDocuments(req, res, manualEditMatch[1]);
     return;
   }
   const manualPdfMatch = pathname.match(/^\/api\/admin\/manual-documents\/([0-9a-f-]{36})\/pdf$/i);

@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import { Buffer } from "node:buffer";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { documentLines, paymentInstructions } from "../src/lib/manualDocuments.js";
 
 const ROOT_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PAGE_WIDTH = 595;
@@ -450,31 +452,36 @@ export function buildManualDocumentPdf(row) {
     }
   }
   page.y = Math.min(partyY - 58, customerY - 16);
+  const shipping = d.shippingMinor > 0;
+  const columns = shipping ? [["Description", 50], ["Quantity", 184], ["Unit price", 235], ["Amount", 315], ["Shipping fee", 395], ["Total", 475]] : [["Description", 50], ["Quantity", 300], ["Unit price", 348], ["Amount", 450]];
   const header = () => {
     page.commands.push(rectCommand(42, page.y - 6, 511, 22, NAVY));
-    for (const [label, x] of [["Description", 50], ["Quantity", 300], ["Unit price", 348], ["Amount", 450]]) page.commands.push(textCommand(label, x, page.y + 1, 9, [255,255,255], "F2"));
+    for (const [label, x] of columns) page.commands.push(textCommand(label, x, page.y + 1, 9, [255,255,255], "F2"));
     page.y -= 25;
   };
   page = page.ensureSpace(55); page.y -= 16; header();
-  for (const item of d.items) {
-    const lines = wrapText(item.description, 42);
+  for (const item of documentLines(d)) {
+    const lines = wrapText(item.description.replace(/[—–]/g, "-"), shipping ? 24 : 42);
     const height = Math.max(24, lines.length * 12 + 10);
     const prior = page;
     page = page.ensureSpace(height + 25);
     if (page !== prior) header();
     lines.forEach((line, i) => page.commands.push(textCommand(line, 50, page.y - i * 12, 9)));
-    page.commands.push(textCommand(String(item.quantity), 300, page.y, 9), textCommand(money(item.unitMinor), 348, page.y, 9), textCommand(money(item.amountMinor), 450, page.y, 9));
+    const values = [item.quantity == null ? "-" : String(item.quantity), item.unitMinor == null ? "-" : money(item.unitMinor), money(item.amountMinor)];
+    if (shipping) values.push(money(item.shippingMinor), money(item.totalMinor));
+    values.forEach((value, index) => page.commands.push(textCommand(value, columns[index + 1][1], page.y, shipping ? 8 : 9)));
     page.y -= height;
     page.commands.push(lineCommand(42, page.y + 8, 553, page.y + 8));
   }
-  page = page.ensureSpace(166);
+  page = page.ensureSpace(112);
   page.y -= 12;
-  for (const [label, value] of [["Subtotal", d.subtotalMinor], ["Shipping", d.shippingMinor], ["Discount", d.discountMinor], ["Total", d.totalMinor], ["Amount received", d.paidMinor], ["Balance due", d.balanceMinor]]) {
+  for (const [label, value] of [["Discount", d.discountMinor], ["Total", d.totalMinor], ["Amount received", d.paidMinor], ["Balance due", d.balanceMinor]]) {
     const highlight = label === (d.kind === "receipt" ? "Amount received" : "Balance due");
     if (highlight) page.commands.push(rectCommand(290, page.y - 6, 263, 20, LIGHT_BLUE));
     page.commands.push(textCommand(label, 300, page.y, 10, NAVY, "F2"), textCommand(money(value), 450, page.y, 10, NAVY, "F2")); page.y -= 22;
   }
   if (d.paidMinor) { page = addSection(page, "Payment recorded manually"); page = addText(page, `${d.paymentMethod}${d.reference ? " | " + d.reference : ""}`); }
+  if (d.balanceMinor > 0 && paymentInstructions(d.paymentMethod).length) { page = addSection(page, "Payment instructions"); for (const line of paymentInstructions(d.paymentMethod)) page = addText(page, line); }
   if (d.notes) { page = addSection(page, "Notes / payment instructions"); page = addText(page, d.notes); }
   return buildPdfDocument(pages.map(p => p.commands), logo);
 }

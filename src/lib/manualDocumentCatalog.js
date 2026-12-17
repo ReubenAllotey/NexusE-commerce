@@ -30,15 +30,15 @@ export function resolveDocumentItem(item, products, resolvePrice) {
 }
 
 export function prepareDocumentDraft(draft, products, resolvePrice) {
-  let shippingMinor = 0;
-  const items = draft.items.map(item => {
+  let shippingMinor = moneyMinor(draft.legacyShipping || "0");
+  const items = draft.items.map((item, index) => {
     const resolved = resolveDocumentItem(item, products, resolvePrice);
-    if (resolved.problem) throw new Error(resolved.problem);
+    if (resolved.problem) throw new Error(`Item ${index + 1}: ${resolved.problem}`);
     const quantity = Number(resolved.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) throw new Error("Enter a valid item quantity.");
-    if (resolved.shippingPerUnit === "") throw new Error("Enter a shipping fee for each item with an unconfirmed or custom fee (enter 0 only if shipping is free).");
-    shippingMinor += moneyMinor(resolved.shippingPerUnit) * quantity;
-    return { description: resolved.description, quantity: resolved.quantity, price: resolved.price };
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) throw new Error(`Item ${index + 1}: enter a valid item quantity.`);
+    if (resolved.lineShipping == null && resolved.shippingPerUnit === "") throw new Error("Enter a shipping fee for each item with an unconfirmed or custom fee (enter 0 only if shipping is free).");
+    shippingMinor += resolved.lineShipping != null ? moneyMinor(resolved.lineShipping) : moneyMinor(resolved.shippingPerUnit) * quantity;
+    return { description: resolved.description, quantity: resolved.quantity, price: resolved.price, ...(resolved.lineShipping != null ? { lineShipping: resolved.lineShipping } : { shippingPerUnit: resolved.shippingPerUnit }) };
   });
   return { ...draft, items, shipping: (shippingMinor / 100).toFixed(2) };
 }
