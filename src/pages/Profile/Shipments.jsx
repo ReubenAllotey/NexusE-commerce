@@ -169,12 +169,15 @@ function Shipments({ orders = [] }) {
   return (
     <ProfileSectionShell eyebrow="Delivery" title="Shipments" description="Follow separate Air and Sea freight progress for your eligible orders.">
       <div className="shipments-stack">
-        {error ? <div className="shipment-empty"><h3>Unable to load shipment progress</h3><p>{error}</p></div> : null}
-        {loading ? <div className="shipment-empty"><h3>Loading shipment progress</h3><p>We are fetching live shipment tracks.</p></div> : null}
-        <div className="shipment-stats" aria-label="Shipment summary">{stats.map((item) => <article className="shipment-stat" key={item.label}><strong>{item.value}</strong><span>{item.label}</span><small>{item.note}</small></article>)}</div>
-        <ShippingPayments orders={orders} section={<section className="shipment-panel"><div className="shipment-panel__header"><div><p className="orders-panel__eyebrow">Freight tracking</p><h2>Shipment tracks</h2></div><span>{tracks.length} track{tracks.length === 1 ? "" : "s"}</span></div>
-          {tracks.length > 0 ? <div className="shipment-cards">{tracks.map((track) => <ShipmentCard key={track.id} track={track} />)}</div> : <div className="shipment-empty"><h3>No shipment tracks yet</h3><p>Once a managed track matches one of your paid order items, it will appear here.</p></div>}
-        </section>}/>
+        <ShippingPayments orders={orders} section={<>
+          {error ? <div className="shipment-empty"><h3>Unable to load shipment progress</h3><p>{error}</p></div> : null}
+          {loading ? <div className="shipment-empty"><h3>Loading shipment progress</h3><p>We are fetching live shipment tracks.</p></div> : null}
+          <div className="shipment-stats" aria-label="Shipment summary">{stats.map((item) => <article className="shipment-stat" key={item.label}><strong>{item.value}</strong><span>{item.label}</span><small>{item.note}</small></article>)}</div>
+          <section className="shipment-panel">
+            <div className="shipment-panel__header"><div><p className="orders-panel__eyebrow">Freight tracking</p><h2>Shipment tracks</h2></div><span>{tracks.length} track{tracks.length === 1 ? "" : "s"}</span></div>
+            {tracks.length > 0 ? <div className="shipment-cards">{tracks.map((track) => <ShipmentCard key={track.id} track={track} />)}</div> : <div className="shipment-empty"><h3>No shipment tracks yet</h3><p>Once a managed track matches one of your paid order items, it will appear here.</p></div>}
+          </section>
+        </>}/>
       </div>
     </ProfileSectionShell>
   );
