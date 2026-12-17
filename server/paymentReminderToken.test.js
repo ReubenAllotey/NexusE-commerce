@@ -41,7 +41,7 @@ const context = {
   Date,
   crypto,
   GUEST_CHECKOUT_ACCESS_TOKEN_TTL_SECONDS: 30 * 60,
-  SHIPPING_PAYMENT_REMINDER_TOKEN_TTL_SECONDS: 48 * 60 * 60,
+  SHIPPING_PAYMENT_REMINDER_TOKEN_TTL_SECONDS: Number(source.match(/const SHIPPING_PAYMENT_REMINDER_TOKEN_TTL_SECONDS = (\d+) \* 60 \* 60;/)?.[1]) * 60 * 60,
   process: { env: { GUEST_CHECKOUT_ACCESS_SECRET: "fictional-reminder-secret" } },
   paystackSecret: "unused-fictional-paystack-secret",
   clean: (value) => String(value ?? "").trim(),
@@ -88,12 +88,12 @@ test("payment reminder tokens bind to the order and expire", () => {
   assert.equal(verifyOrderPaymentReminderToken(`${payload}.${signature}`, "order-fictional-001"), false);
 });
 
-test("shipping payment reminder tokens remain valid for 48 hours and stay order-bound", () => {
+test("shipping payment reminder tokens remain valid for 24 hours and stay order-bound", () => {
   const orderId = "order-fictional-shipping-001";
   const token = createShippingPaymentReminderToken(orderId);
   const payload = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8"));
 
-  assert.equal(payload.expiresAt - payload.issuedAt, 48 * 60 * 60);
+  assert.equal(payload.expiresAt - payload.issuedAt, 24 * 60 * 60);
   assert.equal(verifyShippingPaymentReminderToken(token, orderId), true);
   assert.equal(verifyShippingPaymentReminderToken(token, "order-fictional-shipping-002"), false);
   assert.equal(verifyShippingPaymentReminderToken(`${token}tampered`, orderId), false);
@@ -101,7 +101,7 @@ test("shipping payment reminder tokens remain valid for 48 hours and stay order-
   const expiredPayload = Buffer.from(JSON.stringify({
     reference: "shipping-payment-reminder",
     orderId,
-    issuedAt: Math.floor(Date.now() / 1000) - (49 * 60 * 60),
+    issuedAt: Math.floor(Date.now() / 1000) - (25 * 60 * 60),
     expiresAt: Math.floor(Date.now() / 1000) - 1,
   })).toString("base64url");
   const expiredSignature = crypto.createHmac("sha256", "fictional-reminder-secret").update(expiredPayload).digest("base64url");

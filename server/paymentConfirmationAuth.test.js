@@ -56,7 +56,7 @@ test("shipping payment context defers until auth restoration and retries for the
   assert.equal(context.canSubmitPayment({ authReady: true, orderBalanceLoading: true }), false);
   assert.equal(context.canSubmitPayment({ authReady: true }), true);
   assert.match(paymentSource, /if \(!authReady\) \{[\s\S]*setOrderBalanceLoading\(true\)/);
-  assert.match(paymentSource, /\}, \[authReady, authUser\?\.id, paymentIntent\?\.orderId, paymentIntent\?\.purpose, paymentIntent\?\.token\]\);/);
+  assert.match(paymentSource, /\}, \[authReady, authUser\?\.id, paymentIntent\?\.orderId, paymentIntent\?\.purpose, paymentIntent\?\.token, paymentIntent\?\.itemId, paymentIntent\?\.shippingMode, paymentIntent\?\.amount\]\);/);
   assert.match(paymentSource, /const canSubmit = canSubmitPayment\(\{ authReady, orderBalanceLoading, isSubmitting, processing \}\);/);
   assert.match(paymentSource, /function PaymentCheckout\(\{[\s\S]*authReady = false/);
   assert.match(appSource, /<PaymentPage[\s\S]*authReady=\{authReady\}/);
@@ -89,7 +89,7 @@ test("payment sign-in recovery validates the internal return path and preserves 
 
 test("registered confirmation actions continue to use the authenticated account", () => {
   assert.match(paymentSource, /if \(!authUser\?\.id\) \{\s*handleGuestNext\(\);/);
-  assert.match(paymentSource, /navigate\("\/profile\/orders"\)/);
+  assert.match(paymentSource, /navigate\(paymentPurpose === "shipping-balance" \? "\/profile\/shipments" : "\/profile\/orders"\)/);
   assert.match(paymentSource, /Authorization: `Bearer \$\{accessToken\}`/);
 });
 

@@ -113,6 +113,7 @@ export function buildOrderConfirmationEmail(context, customerName, options = {})
   const subtotal = orders.reduce((sum, entry) => sum + (Number(entry.subtotal) || 0), 0);
   const shippingTotal = orders.reduce((sum, entry) => sum + (Number(entry.shipping_total) || 0), 0);
   const shippingPaidNow = orders.some((entry) => clean(entry.shipping_payment_mode).toLowerCase() === "pay_now");
+  const credit = orders.reduce((sum,entry)=>sum+(Number(entry.order_credit_applied)||0),0);
   const discount = firstNumber(orders, ["discount_total", "discount", "discount_amount"]);
   const fees = firstNumber(orders, ["fee_total", "fees", "service_fee", "processing_fee", "tax"]);
   const amountPaid = Number(payment.amount) || Number(payment.amount_minor) / 100 || 0;
@@ -142,12 +143,13 @@ export function buildOrderConfirmationEmail(context, customerName, options = {})
   const subject = `Order confirmation - Nexus Order #${orderNumber}`;
   const summaryRows = [
     `<tr><td style="padding:5px 0;color:#64748b">Subtotal</td><td style="padding:5px 0;text-align:right;color:#172033">${escapeHtml(formatGhanaCedis(subtotal))}</td></tr>`,
+    credit > 0 ? `<tr><td style="padding:5px 0;color:#64748b">Order credit applied</td><td style="padding:5px 0;text-align:right;color:#15803d">-${escapeHtml(formatGhanaCedis(credit))}</td></tr>` : "",
     discount > 0 ? `<tr><td style="padding:5px 0;color:#64748b">Discount</td><td style="padding:5px 0;text-align:right;color:#15803d">-${escapeHtml(formatGhanaCedis(discount))}</td></tr>` : "",
     fees > 0 ? `<tr><td style="padding:5px 0;color:#64748b">Fees</td><td style="padding:5px 0;text-align:right;color:#172033">${escapeHtml(formatGhanaCedis(fees))}</td></tr>` : "",
     `<tr><td style="padding:5px 0;color:#64748b">Shipping</td><td style="padding:5px 0;text-align:right;color:#172033">${escapeHtml(shippingLabel)}</td></tr>`,
     `<tr><td style="padding:10px 0 0;color:#172033;font-weight:700;border-top:2px solid #0240CD">Amount paid</td><td style="padding:10px 0 0;text-align:right;color:#0240CD;font-weight:700;border-top:2px solid #0240CD">${escapeHtml(formatGhanaCedis(amountPaid))}</td></tr>`,
   ].filter(Boolean).join("");
-  const text = `Dear ${greeting},\n\nYour payment was verified successfully.\n\nOrder: ${orderNumber}\nOrder date: ${orderDate}\nPayment status: Successful\nPayment reference: ${clean(payment.provider_reference)}\n\n${itemText}\n\nSubtotal: ${formatGhanaCedis(subtotal)}${discount > 0 ? `\nDiscount: -${formatGhanaCedis(discount)}` : ""}${fees > 0 ? `\nFees: ${formatGhanaCedis(fees)}` : ""}\nShipping: ${shippingLabel}\nAmount paid: ${formatGhanaCedis(amountPaid)}\n\nDelivery address: ${shippingAddress}\n\n${isRegisteredCustomer ? `View your order: ${orderLink}` : guestConfirmationMessage}\n\n${supportEmail ? `Support: ${supportEmail}` : `Support: ${supportUrl}`}\nShop Beyond Borders. We Handle the Rest.`;
+  const text = `Dear ${greeting},\n\nYour payment was verified successfully.\n\nOrder: ${orderNumber}\nOrder date: ${orderDate}\nPayment status: Successful\nPayment reference: ${clean(payment.provider_reference)}\n\n${itemText}\n\nSubtotal: ${formatGhanaCedis(subtotal)}${credit > 0 ? `\nOrder credit applied: -${formatGhanaCedis(credit)}` : ""}${discount > 0 ? `\nDiscount: -${formatGhanaCedis(discount)}` : ""}${fees > 0 ? `\nFees: ${formatGhanaCedis(fees)}` : ""}\nShipping: ${shippingLabel}\nAmount paid: ${formatGhanaCedis(amountPaid)}\n\nDelivery address: ${shippingAddress}\n\n${isRegisteredCustomer ? `View your order: ${orderLink}` : guestConfirmationMessage}\n\n${supportEmail ? `Support: ${supportEmail}` : `Support: ${supportUrl}`}\nShop Beyond Borders. We Handle the Rest.`;
   const logoMarkup = safeLogoUrl
     ? `<img src="${escapeHtml(safeLogoUrl)}" width="64" height="64" alt="Nexus Import Hub" style="display:block;width:64px;height:64px;object-fit:contain;border:0;margin:0 auto 10px">`
     : `<div style="font-size:22px;line-height:1.2;font-weight:700;letter-spacing:.4px;color:#ffffff">NEXUS IMPORT HUB</div>`;

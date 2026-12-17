@@ -50,7 +50,7 @@ export function getShippingPaymentLabel(status) {
     case "unpaid":
       return "Unpaid";
     case "partial":
-      return "Unpaid";
+      return "Partially paid";
     case "pending":
       return "Pending";
     case "paid":

@@ -131,8 +131,8 @@ test("shipping reminder RPC preserves authorization and atomic queue creation", 
   assert.match(migrationSource, /insert into public\.shipping_payment_reminder_audit/);
 });
 
-test("email template states that shipping links expire after 48 hours", () => {
+test("email template states that shipping links expire after 24 hours", () => {
   const template = fs.readFileSync(path.join(root, "server/services/shipmentNotificationEmail.js"), "utf8");
-  assert.match(template, /valid for 48 hours/);
-  assert.match(template, /request a new payment link/);
+  assert.match(template, /valid for 24 hours/);
+  assert.match(template, /profile\/shipments/);
 });

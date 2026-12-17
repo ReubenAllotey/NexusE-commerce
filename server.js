@@ -1,3 +1,4 @@
+import { resolveShippingPaymentSelection } from "./src/shared/shippingPaymentSelection.js";
 import { normalizeManualDocument } from "./src/lib/manualDocuments.js";
 import crypto from "node:crypto";
 import { compactGuestCheckoutRows } from "./src/shared/guestCheckoutPayload.js";
@@ -95,7 +96,7 @@ function clean(value) {
 }
 
 const GUEST_CHECKOUT_ACCESS_TOKEN_TTL_SECONDS = 30 * 60;
-const SHIPPING_PAYMENT_REMINDER_TOKEN_TTL_SECONDS = 48 * 60 * 60;
+const SHIPPING_PAYMENT_REMINDER_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const GUEST_CHECKOUT_COOKIE_PREFIX = "nexus_guest_checkout_";
 
 function guestCheckoutCookieName(reference) {
@@ -2525,6 +2526,7 @@ function mapOrderBundle(order, items = []) {
       shippingAddressId: order.shipping_address_id,
       shippingAddress: order.shipping_address_snapshot,
       subtotal: order.subtotal,
+      orderCreditApplied: order.order_credit_applied ?? 0,
       shippingTotal: order.shipping_total,
       total: order.total,
       amountDueNow: order.amount_due_now,
@@ -2870,7 +2872,7 @@ function getServerShippingAccounting(items = []) {
 async function loadShippingPaymentDetails(orderId, userId = null) {
   let orderQuery = supabaseAdmin
     .from("orders")
-    .select("id, order_number, user_id, customer_name, customer_email, guest_email, status, shipping_payment_mode, shipping_payment_status")
+    .select("id, order_number, user_id, customer_name, customer_email, guest_email, status, shipping_payment_mode, shipping_payment_status, payment_status")
     .eq("id", orderId);
 
   if (userId) {
@@ -2883,7 +2885,7 @@ async function loadShippingPaymentDetails(orderId, userId = null) {
 
   const { data: items, error: itemError } = await supabaseAdmin
     .from("order_items")
-    .select("line_shipping, shipping_paid_amount, shipping_fee_status")
+    .select("id, product_name, image_url, quantity, selected_options, line_shipping, shipping_paid_amount, shipping_fee_status")
     .eq("order_id", order.id);
   if (itemError) throw itemError;
 
@@ -2899,12 +2901,13 @@ function isCancelledOrder(order) {
   return ["cancelled", "canceled"].includes(clean(order?.status).toLowerCase());
 }
 
-async function claimShippingPaymentAttempt({ orderId, userId, amount, providerReference }) {
-  const { data, error } = await supabaseAdmin.rpc("claim_shipping_payment_attempt", {
+async function claimShippingPaymentAttempt({ orderId, userId, amount, providerReference, itemId = null }) {
+  const { data, error } = await supabaseAdmin.rpc(itemId ? "claim_item_shipping_payment_attempt" : "claim_shipping_payment_attempt", {
     p_order_id: orderId,
     p_user_id: userId || null,
     p_amount: amount,
     p_provider_reference: providerReference,
+    ...(itemId ? { p_item_id: itemId } : {}),
   });
 
   if (error) throw error;
@@ -4517,7 +4520,7 @@ async function handleMyShippingCredits(req, res) {
     sendJson(res, 401, { ok: false, message: authResult.message || "Please sign in to continue." });
     return;
   }
-  const { data, error } = await supabaseAdmin.rpc("get_my_shipping_credit_ledger");
+  const { data, error } = await supabaseAdmin.rpc("get_shipping_credit_ledger_for_customer", { p_user_id: authResult.user.id });
   if (error) {
     sendJson(res, 503, { ok: false, message: "Unable to load shipping credit history." });
     return;
@@ -4768,7 +4771,10 @@ async function handleShippingBalancePaymentContext(req, res) {
     return;
   }
 
-  if (context.accounting.status === "pending") {
+  const itemId = clean(requestUrl.searchParams.get("itemId"));
+  const mode = clean(requestUrl.searchParams.get("shippingMode")) || "full";
+  if (itemId && normalizePaymentStatus(context.order.payment_status) !== "successful") return sendJson(res, 409, {ok:false,message:"Complete the product payment before paying shipping."});
+  if (!itemId && context.accounting.status === "pending") {
     sendJson(res, 409, { ok: false, message: "Shipping is still being calculated for this order.", accounting: context.accounting });
     return;
   }
@@ -4778,11 +4784,15 @@ async function handleShippingBalancePaymentContext(req, res) {
     return;
   }
 
+  let selection;
+  try { selection = resolveShippingPaymentSelection(context.items, itemId, mode, requestUrl.searchParams.get("amount")); } catch (error) { return sendJson(res, 422, {ok:false,message:error.message}); }
   sendJson(res, 200, {
     ok: true,
     order: context.order,
     accounting: context.accounting,
-    amountDueNow: context.accounting.outstandingShipping,
+    amountDueNow: selection.amountMinor / 100,
+    selectedItem: selection.selected,
+    selectedBalance: selection.balanceMinor / 100,
     paymentPurpose: "shipping-balance",
   });
 }
@@ -6537,6 +6547,13 @@ async function handleAdminPaymentReconcile(req, res) {
         },
       });
 
+      await recordPaymentEvent(paymentRow.id, {
+        provider_event_type: "admin_shipping_verified",
+        provider_reference: reference,
+        status: "successful",
+        payload: { source: "admin_shipping_payment_reconcile", outcome: "provider_verified" },
+      });
+
       const { data: finalizedShipping, error: shippingFinalizeError } = await supabaseAdmin.rpc("finalize_shipping_payment", {
         p_payment_id: paymentRow.id,
         p_verified_amount: Number(paystackData.amount) / 100,
@@ -6558,9 +6575,7 @@ async function handleAdminPaymentReconcile(req, res) {
       if (!persistedPayment || normalizePaymentStatus(persistedPayment.status) !== "successful" || !orderContext.ok) {
         throw new Error("The verified shipping payment state could not be reloaded.");
       }
-      if (orderContext.accounting.outstandingShipping > 0 || orderContext.accounting.status !== "paid") {
-        throw new Error("The verified shipping payment did not settle the persisted shipping balance.");
-      }
+
 
       const auditRecorded = await recordReconciliationOutcome(paymentRow.id, "successful", {
         outcome: "shipping_reconciled",
@@ -6997,7 +7012,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
     );
     const shippingPaymentStatus = hasPendingShipping
       ? knownShippingDue > 0 && order.shipping_payment_mode === "pay_later" ? "outstanding" : "pending"
-      : knownShippingDue > 0 ? "outstanding" : knownShipping > 0 ? "paid" : "not_due";
+      : knownShippingDue > 0 ? (knownShipping > knownShippingDue ? "partial" : "outstanding") : knownShipping > 0 ? "paid" : "not_due";
     const { data: updatedOrder, error: updateError } = await supabaseAdmin
       .from("orders")
       .update({
@@ -7670,6 +7685,7 @@ async function handleInitialize(req, res) {
     return;
   }
 
+  if (isCancelledOrder(orderRow)) return sendJson(res, 409, {ok:false,message:"This order has been cancelled."});
   const { data: linkedOrderRows, error: linkedOrderError } = paymentPurpose === "order" && orderRow.checkout_group_id
     ? await supabaseAdmin
         .from("orders")
@@ -7694,16 +7710,29 @@ async function handleInitialize(req, res) {
     sendJson(res, 409, { ok: false, message: "This order is not eligible for a shipping payment." });
     return;
   }
-  if (shippingContext?.accounting.status === "pending") {
+  const shippingItemId = isShippingPayment ? clean(body.shippingItemId) : "";
+  const shippingMode = isShippingPayment ? clean(body.shippingMode) || "full" : "full";
+  if (shippingItemId && normalizePaymentStatus(shippingContext?.order.payment_status) !== "successful") return sendJson(res, 409, {ok:false,message:"Complete the product payment before paying shipping."});
+  if (!shippingItemId && shippingContext?.accounting.status === "pending") {
     sendJson(res, 409, { ok: false, message: "Shipping is still being calculated for this order." });
     return;
   }
   let authoritativeShippingBalance = paymentPurpose === "shipping-balance"
     ? shippingContext.accounting.outstandingShipping
     : 0;
-  let amount = paymentPurpose === "order"
-    ? checkoutAmountDueNow
-    : Math.max(authoritativeShippingBalance, 0);
+  let amount = checkoutAmountDueNow;
+  if (isShippingPayment) {
+    if (!shippingItemId && shippingMode !== "full") return sendJson(res, 400, {ok:false,message:"Select an item for partial payment."});
+    if (shippingItemId) {
+      try {
+        const selection = resolveShippingPaymentSelection(shippingContext.items, shippingItemId, shippingMode, body.shippingBalanceDue);
+        amount = selection.amountMinor / 100;
+        authoritativeShippingBalance = selection.balanceMinor / 100;
+        // Do not silently increase a full payment if the balance changed after the checkout review.
+        if (Math.round(Number(body.shippingBalanceDue) * 100) !== selection.amountMinor) return sendJson(res, 409, {ok:false,message:"The shipping amount changed. Return to shipments and review the current balance."});
+      } catch (error) { return sendJson(res, 422, {ok:false,message:error.message}); }
+    } else amount = Math.max(authoritativeShippingBalance, 0);
+  }
 
   if (amount <= 0) {
     sendJson(res, 409, {
@@ -7753,6 +7782,7 @@ async function handleInitialize(req, res) {
           userId: orderRow.user_id,
           amount,
           providerReference: requestedProviderReference,
+          itemId: shippingItemId || null,
         })
       : await findOpenPayment(orderRow.id, amount, "order");
   } catch (error) {
@@ -7826,13 +7856,19 @@ async function handleInitialize(req, res) {
       sendJson(res, 409, { ok: false, message: "This order is not eligible for a shipping payment." });
       return;
     }
-    if (refreshedShippingContext.accounting.status === "pending") {
+    if (!shippingItemId && refreshedShippingContext.accounting.status === "pending") {
       sendJson(res, 409, { ok: false, message: "Shipping is still being calculated for this order." });
       return;
     }
 
     authoritativeShippingBalance = refreshedShippingContext.accounting.outstandingShipping;
-    amount = Math.max(authoritativeShippingBalance, 0);
+    if (shippingItemId) {
+      try {
+        const selection = resolveShippingPaymentSelection(refreshedShippingContext.items, shippingItemId, shippingMode, body.shippingBalanceDue);
+        if (selection.amountMinor !== Math.round(Number(body.shippingBalanceDue) * 100)) return sendJson(res, 409, {ok:false,message:"The shipping balance changed. Return to shipments and review it."});
+        amount = selection.amountMinor / 100;
+      } catch (error) { return sendJson(res, 422, {ok:false,message:error.message}); }
+    } else amount = Math.max(authoritativeShippingBalance, 0);
     if (amount <= 0) {
       sendJson(res, 409, {
         ok: false,
@@ -7857,6 +7893,7 @@ async function handleInitialize(req, res) {
         userId: orderRow.user_id,
         amount,
         providerReference: buildPaymentReference(`${orderRow.order_number}-shipping`),
+        itemId: shippingItemId || null,
       });
     } catch (retryError) {
       console.error("Shipping payment retry claim failed after recovery", {
@@ -7871,6 +7908,10 @@ async function handleInitialize(req, res) {
       });
       return;
     }
+  }
+  if (isShippingPayment && !paymentRow?.id) {
+    sendJson(res, 503, { ok: false, code: "shipping_initialization_unavailable", message: "Unable to safely prepare the shipping payment. Please try again." });
+    return;
   }
   const providerReference = clean(paymentRow?.provider_reference) || requestedProviderReference;
 
@@ -9055,7 +9096,7 @@ async function handleReceiptPdf(req, res, reference) {
 
   let receiptOrders = [orderResult];
   const checkoutGroupId = clean(orderResult.order.checkout_group_id);
-  if (checkoutGroupId && !guestShippingAccess) {
+  if (checkoutGroupId && !guestShippingAccess && getReceiptPaymentPurpose(paymentRow) !== "shipping") {
     const { data: linkedOrders, error: linkedOrderError } = await supabaseAdmin
       .from("orders")
       .select("id, user_id")
@@ -9074,6 +9115,8 @@ async function handleReceiptPdf(req, res, reference) {
   const receiptOrder = {
     ...orderResult.order,
     subtotal: receiptOrders.reduce((sum, bundle) => sum + (Number(bundle.order.subtotal) || 0), 0),
+    order_credit_applied: receiptOrders.reduce((sum,bundle)=>sum+(Number(bundle.order.order_credit_applied)||0),0),
+    amount_due_now: receiptOrders.reduce((sum,bundle)=>sum+(Number(bundle.order.amount_due_now ?? bundle.order.total)||0),0),
     shipping_total: receiptOrders.reduce((sum, bundle) => sum + (Number(bundle.order.shipping_total) || 0), 0),
     total: receiptOrders.reduce((sum, bundle) => sum + (Number(bundle.order.total) || 0), 0),
   };
@@ -9114,10 +9157,8 @@ async function handleReceiptPdf(req, res, reference) {
   const orderAmountDue = getReceiptProductCharge(receiptOrder, shippingFeeCharged);
   const orderChargeLabel = separateShipping ? "Original Product Charge" : "Original Order Charge";
   const orderRemaining = Math.max(orderAmountDue - totalOrderPayments, 0);
-  const shippingAmountPaid = separateShipping ? totalShippingPaid : Math.min(itemShippingPaid, shippingFeeCharged);
-  const outstandingShipping = separateShipping
-    ? Math.max(shippingFeeCharged - totalShippingPaid, 0)
-    : Math.max(shippingFeeCharged - shippingAmountPaid, 0);
+  const shippingAmountPaid = Math.min(itemShippingPaid, shippingFeeCharged);
+  const outstandingShipping = Math.max(shippingFeeCharged - shippingAmountPaid, 0);
   const pdfBuffer = buildBrandedReceiptPdfBuffer(
     {
       paymentPurpose: purpose,
@@ -9137,6 +9178,7 @@ async function handleReceiptPdf(req, res, reference) {
       customerPhone: profileResult?.profile?.phone_number || "",
       shippingAddress: receipt.shippingAddress,
       subtotal: receipt.subtotal,
+      orderCreditApplied: receiptOrder.order_credit_applied,
       orderAmountDue,
       orderChargeLabel,
       previousOrderPayments,
@@ -9145,7 +9187,7 @@ async function handleReceiptPdf(req, res, reference) {
       shippingFeeCharged,
       shippingAmountPaid,
       previousShippingPaid,
-      totalShippingPaid,
+      totalShippingPaid: shippingAmountPaid,
       outstandingShipping,
     },
     combinedItems,

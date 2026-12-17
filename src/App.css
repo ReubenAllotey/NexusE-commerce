@@ -40390,3 +40390,21 @@ body[data-theme="dark"] .admin-orders-shipping-modal__info svg {
     grid-template-columns: 1fr;
   }
 }
+
+/* Customer shipping payment controls */
+.shipment-payment-panel{scroll-margin-top:100px}
+.shipment-payment-form{display:grid;gap:14px;max-width:680px}
+.shipment-payment-form>label{display:grid;gap:6px;font-weight:600;min-width:0}
+.shipment-payment-form select,.shipment-payment-form input:not([type=radio]){box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:var(--surface-color,#fff);color:inherit;font:inherit}
+.shipment-payment-form fieldset{display:flex;gap:20px;flex-wrap:wrap;border:0;padding:0;margin:0}
+.shipment-payment-form legend{font-weight:600;margin-bottom:8px}
+.shipment-payment-form fieldset label{display:flex;gap:7px;align-items:center}
+.shipment-payment-balance{display:flex;flex-wrap:wrap;gap:12px;font-size:14px}
+.shipment-payment-form>button{justify-self:start}
+.shipment-payment-history{overflow-x:auto}
+.shipment-payment-history table{width:100%;border-collapse:collapse;min-width:680px;text-align:left}
+.shipment-payment-history th,.shipment-payment-history td{padding:10px 8px;border-bottom:1px solid #dce3ed;vertical-align:middle}
+.shipment-payment-product{display:flex;gap:8px;align-items:center;min-width:130px}
+.shipment-payment-product img{width:44px;height:44px;object-fit:cover;border-radius:8px}
+.shipment-payment-product small{display:block}
+body[data-theme="dark"] .shipment-payment-form select,body[data-theme="dark"] .shipment-payment-form input:not([type=radio]){background:#141e30;border-color:#334155}

@@ -388,6 +388,7 @@ export function buildReceiptPdfBuffer(receipt = {}, items = []) {
     page = addSection(page, "Payment summary");
     const rows = [
       ["Product subtotal", formatMoney(receipt.subtotal)],
+      ...(Number(receipt.orderCreditApplied)>0 ? [["Credit deducted from order", "-"+formatMoney(receipt.orderCreditApplied)]] : []),
       [receipt.orderChargeLabel || "Original Order Charge", formatMoney(receipt.orderAmountDue ?? receipt.subtotal)],
       ["Previous Order Payments", formatMoney(receipt.previousOrderPayments)],
       ["Paid in This Transaction", formatMoney(receipt.amountPaid)],

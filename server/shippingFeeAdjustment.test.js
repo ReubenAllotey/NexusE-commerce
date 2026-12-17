@@ -76,7 +76,10 @@ test("admin UI previews before applying and submits product UUIDs", () => {
 
 test("credit history is exposed only through the authenticated account endpoint", () => {
   assert.match(server, /handleMyShippingCredits/);
-  assert.match(server, /get_my_shipping_credit_ledger/);
+  assert.match(server, /get_shipping_credit_ledger_for_customer", \{ p_user_id: authResult\.user\.id \}/);
+  const purchaseCredit = readFileSync("supabase/migrations/20261217_0079_shipping_credit_to_order_total.sql", "utf8");
+  assert.match(purchaseCredit, /where l\.user_id=p_user_id/);
+  assert.match(purchaseCredit, /revoke all on function public\.get_shipping_credit_ledger_for_customer\(uuid\) from public,anon,authenticated/);
   assert.match(server, /\/api\/account\/shipping-credits/);
   assert.match(migration, /where l\.user_id = auth\.uid\(\)/);
 });

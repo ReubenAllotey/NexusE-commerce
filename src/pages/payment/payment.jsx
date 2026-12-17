@@ -13,6 +13,7 @@ import {
   resolveShippingLine,
   SHIPPING_PAYMENT_MODES,
 } from "../../shared/shippingCheckout";
+import { shippingMinor } from "../../shared/shippingPaymentSelection";
 import { getShippingAccounting } from "../../shared/shippingPayment";
 import { getPaymentAmountCedis } from "../../shared/paymentAmount";
 import {
@@ -150,10 +151,10 @@ function getCallbackUrl(paymentIntent = null) {
   }
 
   const callbackUrl = new URL("/payment/success", window.location.origin);
-  if ((paymentIntent?.purpose === "order-balance" || paymentIntent?.purpose === "shipping-balance") && paymentIntent.orderId && paymentIntent.token) {
+  if ((paymentIntent?.purpose === "order-balance" || paymentIntent?.purpose === "shipping-balance") && paymentIntent.orderId) {
     callbackUrl.searchParams.set("purpose", paymentIntent.purpose);
     callbackUrl.searchParams.set("orderId", paymentIntent.orderId);
-    callbackUrl.searchParams.set("token", paymentIntent.token);
+    if (paymentIntent.token) callbackUrl.searchParams.set("token", paymentIntent.token);
   }
 
   return callbackUrl.toString();
@@ -172,6 +173,8 @@ function getPaymentIntent(search = "") {
   return {
     purpose,
     orderId: clean(params.get("orderId")),
+    itemId: clean(params.get("itemId")),
+    shippingMode: clean(params.get("shippingMode")) || "full",
     orderNumber: clean(params.get("orderNumber")),
     token: clean(params.get("token")),
     productName: clean(params.get("productName")),
@@ -302,6 +305,7 @@ function PaymentSummary({ shippingAddress, cartRows, totals }) {
           <strong>{totals.shippingTotal > 0 ? formatGhanaCedis(totals.shippingTotal) : totals.hasPendingShipping ? "Calculated later" : "Free"}</strong>
         </div>
 
+        {totals.estimatedCredit > 0 && <div className="payment-summary__row"><span>Estimated order credit</span><strong>−{formatGhanaCedis(totals.estimatedCredit)}</strong></div>}
         <div className="payment-summary__total">
           <span>Total Order Value</span>
           <strong>{formatGhanaCedis(totals.knownCommercialTotal ?? totals.totalPrice)}</strong>
@@ -315,7 +319,7 @@ function PaymentSummary({ shippingAddress, cartRows, totals }) {
         {(totals.shippingDueLater ?? 0) > 0 ? <div className="payment-summary__row"><span>Shipping Due Later</span><strong>{formatGhanaCedis(totals.shippingDueLater)}</strong></div> : null}
       </div>
 
-      <p className="payment-summary__note">Shipping is calculated per item. Pending fees will be updated later.</p>
+      <p className="payment-summary__note">Shipping is calculated per item. Pending fees will be updated later.{totals.estimatedCredit > 0 ? " Credit is confirmed when the order is created." : ""}</p>
     </section>
   );
 }
@@ -422,6 +426,7 @@ function PaymentCheckout({
             paymentIntent.orderId,
             accessToken ? "" : paymentIntent.token,
             accessToken,
+            paymentIntent,
           );
         } catch (error) {
           if (error?.status === 401 && accessToken) {
@@ -454,15 +459,15 @@ function PaymentCheckout({
     return () => {
       active = false;
     };
-  }, [authReady, authUser?.id, paymentIntent?.orderId, paymentIntent?.purpose, paymentIntent?.token]);
+  }, [authReady, authUser?.id, paymentIntent?.orderId, paymentIntent?.purpose, paymentIntent?.token, paymentIntent?.itemId, paymentIntent?.shippingMode, paymentIntent?.amount]);
 
   const serverOrder = orderBalanceContext?.order
     ? {
         id: orderBalanceContext.order.id,
-        orderNumber: orderBalanceContext.order.orderNumber,
-        customerName: orderBalanceContext.order.customerName,
-        customerEmail: orderBalanceContext.order.customerEmail || orderBalanceContext.order.guestEmail,
-        shippingAddress: orderBalanceContext.order.shippingAddress,
+        orderNumber: orderBalanceContext.order.orderNumber ?? orderBalanceContext.order.order_number,
+        customerName: orderBalanceContext.order.customerName ?? orderBalanceContext.order.customer_name,
+        customerEmail: orderBalanceContext.order.customerEmail || orderBalanceContext.order.customer_email || orderBalanceContext.order.guestEmail || orderBalanceContext.order.guest_email,
+        shippingAddress: orderBalanceContext.order.shippingAddress ?? orderBalanceContext.order.shipping_address_snapshot,
         shippingPaymentMode: orderBalanceContext.order.shipping_payment_mode || orderBalanceContext.order.shippingPaymentMode,
         shippingPaymentStatus: orderBalanceContext.order.shipping_payment_status || orderBalanceContext.order.shippingPaymentStatus,
         items: orderBalanceContext.order.items ?? [],
@@ -487,8 +492,8 @@ function PaymentCheckout({
   const isShippingBalancePayment = paymentIntent?.purpose === "shipping-balance";
   const isOrderBalancePayment = paymentIntent?.purpose === "order-balance";
   const targetShippingAccounting = getShippingAccounting(targetOrder ?? {});
-  const displayedShippingBalance = orderBalanceContext?.accounting?.outstandingShipping > 0
-    ? orderBalanceContext.accounting.outstandingShipping
+  const displayedShippingBalance = orderBalanceContext?.amountDueNow > 0
+    ? Number(orderBalanceContext.amountDueNow)
     : targetShippingAccounting.outstandingShipping > 0
     ? targetShippingAccounting.outstandingShipping
     : paymentIntent?.amount ?? 0;
@@ -517,6 +522,20 @@ function PaymentCheckout({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
+  const [availableCreditMinor, setAvailableCreditMinor] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setAvailableCreditMinor(0);
+    if (!authUser?.id || isShippingBalancePayment || isOrderBalancePayment) return () => { active = false; };
+    void supabase.auth.getSession().then(async ({data}) => {
+      if (!data?.session?.access_token) return;
+      const response = await fetch("/api/account/shipping-credits",{headers:{Authorization:`Bearer ${data.session.access_token}`}});
+      if (!response.ok) return;
+      const result = await response.json();
+      if (active) setAvailableCreditMinor(Math.max(0, Number(result.balanceMinor)||0));
+    }).catch(()=>{});
+    return () => { active = false; };
+  }, [authUser?.id,isShippingBalancePayment,isOrderBalancePayment]);
   const [couponCode, setCouponCode] = useState("");
   const [couponMessage, setCouponMessage] = useState("");
   const [agreeToTerms, setAgreeToTerms] = useState(false);
@@ -538,7 +557,18 @@ function PaymentCheckout({
 
   const shippingAddress = checkoutShippingAddress;
   const cartRows = checkoutCartRows;
-  const totals = checkoutTotals;
+  // Mirror the per-order cap for an estimate; the database is authoritative.
+  const creditGroups = new Map();
+  for (const row of checkoutCartRows) {
+    const kind = row.availabilityType === "preorder" ? "preorder" : "ready";
+    const group = creditGroups.get(kind) || {subtotal:0,shipping:0};
+    group.subtotal += shippingMinor(row.lineSubtotal);
+    group.shipping += shippingMinor(row.lineShipping);
+    creditGroups.set(kind,group);
+  }
+  const creditCapacity = [...creditGroups.values()].reduce((sum,group)=>sum+Math.min(group.subtotal,Math.max(0,group.subtotal+(shippingPaymentPreference==="pay_now"?group.shipping:0)-10)),0);
+  const estimatedCredit = Math.min(creditCapacity, availableCreditMinor)/100;
+  const totals = estimatedCredit>0 ? {...checkoutTotals,estimatedCredit,knownCommercialTotal:Math.max(0,checkoutTotals.knownCommercialTotal-estimatedCredit),amountPayableNow:Math.max(0,checkoutTotals.amountPayableNow-estimatedCredit),totalPrice:Math.max(0,checkoutTotals.totalPrice-estimatedCredit)} : checkoutTotals;
   const summaryTotal = isShippingBalancePayment
     ? displayedShippingBalance
     : isOrderBalancePayment
@@ -657,7 +687,7 @@ function PaymentCheckout({
       nextFieldErrors.shippingAddress = "Please select a delivery location.";
     }
     if (!customerName.trim()) nextFieldErrors.customerName = "Full name is required.";
-    if (!customerPhone.trim()) nextFieldErrors.customerPhone = "Phone number is required.";
+    if (!isShippingBalancePayment && !customerPhone.trim()) nextFieldErrors.customerPhone = "Phone number is required.";
     if (!customerEmail.trim()) nextFieldErrors.customerEmail = "Email address is required.";
     else if (!isReasonableEmail(customerEmail)) nextFieldErrors.customerEmail = "Enter a valid email address.";
     if (paymentMethod === "mobile-money" && !mobileReady) {
@@ -826,13 +856,12 @@ function PaymentCheckout({
         return;
       }
 
-    const tokenResult = isShippingBalancePayment && paymentIntent.token
+    const tokenResult = isShippingBalancePayment && paymentIntent.token && !authUser?.id
       ? { ok: true, accessToken: "" }
       : await getAccessToken();
 
       if (!tokenResult.ok) {
-        setError(tokenResult.message);
-        return;
+        throw new Error(tokenResult.message);
       }
 
       if (isShippingBalancePayment) {
@@ -885,13 +914,15 @@ function PaymentCheckout({
 
         pendingOrder = createResult.order;
         authoritativeAmount = Number(createResult.combined?.amountDueNow) || summaryTotal;
-
         if (typeof onReplaceOrders === "function") {
+          const createdOrders = createResult.orders?.length ? createResult.orders : [pendingOrder];
+          const createdIds = new Set(createdOrders.map((order) => order.id));
           onReplaceOrders((current = []) => [
-            pendingOrder,
-            ...current.filter((order) => order.id !== pendingOrder.id),
+            ...createdOrders,
+            ...current.filter((order) => !createdIds.has(order.id)),
           ]);
         }
+        if (Math.round(authoritativeAmount * 100) > Math.round(summaryTotal * 100) && !window.confirm(`Your confirmed order amount is ${formatGhanaCedis(authoritativeAmount)}. Continue to Paystack?`)) throw new Error("Order saved. Payment was not started. View the order in your account.");
       }
 
       const initializationPayload = {
@@ -904,6 +935,8 @@ function PaymentCheckout({
         paymentNetwork: paymentMethod === "mobile-money" ? mobileNetwork : "",
         paymentPhoneNumber: paymentMethod === "mobile-money" ? mobileNumber : "",
         shippingBalanceDue: isShippingBalancePayment ? summaryTotal : 0,
+        shippingItemId: isShippingBalancePayment ? paymentIntent.itemId : undefined,
+        shippingMode: isShippingBalancePayment ? paymentIntent.shippingMode : undefined,
         shippingPaymentPreference,
         batchNumber: pendingOrder.batchNumber ?? checkoutBatchNumber,
       };
@@ -1011,6 +1044,7 @@ function PaymentCheckout({
               <button type="button" className="payment-button payment-button--primary" onClick={handlePaymentSignIn}>
                 Sign In and Continue Payment
               </button>
+              {isShippingBalancePayment && <Link to="/profile/shipments">Go to Shipments</Link>}
             </section>
           ) : (
             <section className="payment-link-state" role="alert" aria-live="polite">
@@ -1023,10 +1057,11 @@ function PaymentCheckout({
               {!orderBalanceLoading ? (
                 <p>
                   {isShippingBalancePayment
-                    ? "This secure payment link may have expired or is not authorized for this order. Request a new shipping payment link from support."
+                    ? "This secure payment link may have expired or is not authorized for this order. Sign in to Shipments to choose an item and pay manually."
                     : "Please request a new payment link or sign in to access your order."}
                 </p>
               ) : null}
+              {isShippingBalancePayment && !orderBalanceLoading && <Link to="/profile/shipments" className="payment-button payment-button--primary">Go to Shipments</Link>}
             </section>
           )}
         </div>
@@ -1040,6 +1075,7 @@ function PaymentCheckout({
         <nav className="payment-breadcrumb" aria-label="Breadcrumb">
           <Link to="/">Home</Link>
           <span aria-hidden="true">&rsaquo;</span>
+          {isShippingBalancePayment ? <><Link to="/profile/shipments">Shipments</Link><span aria-hidden="true">&rsaquo;</span></> : <>
           <Link
             to="/cart"
             state={{
@@ -1055,18 +1091,19 @@ function PaymentCheckout({
           <span aria-hidden="true">&rsaquo;</span>
           <Link to="/shipping-address">Delivery Location</Link>
           <span aria-hidden="true">&rsaquo;</span>
-          <span aria-current="page">Checkout</span>
+          </>}
+          <span aria-current="page">{isShippingBalancePayment ? "Shipping payment" : "Checkout"}</span>
         </nav>
 
         <header className="payment-header">
           <div>
             <p>Secure checkout</p>
-            <h1>Checkout</h1>
+            <h1>{isShippingBalancePayment ? "Shipping payment checkout" : "Checkout"}</h1>
           </div>
 
           <div className="payment-header__meta">
             <span>
-              {cartRows.length} item{cartRows.length === 1 ? "" : "s"} ready
+              {isShippingBalancePayment ? "Shipping payment" : `${cartRows.length} item${cartRows.length === 1 ? "" : "s"} ready`}
             </span>
             <strong>{summaryAmount}</strong>
           </div>
@@ -1093,7 +1130,7 @@ function PaymentCheckout({
               </div>
 
               <>
-                {!isOrderBalancePayment ? <section id="payment-shippingAddress" className={`checkout-info-card checkout-info-card--location${fieldErrors.shippingAddress ? " has-error" : ""}`}>
+                {!isOrderBalancePayment && !isShippingBalancePayment ? <section id="payment-shippingAddress" className={`checkout-info-card checkout-info-card--location${fieldErrors.shippingAddress ? " has-error" : ""}`}>
                   <div className="checkout-info-card__heading">
                     <span className="checkout-info-card__icon" aria-hidden="true">⌖</span>
                     <div>
@@ -1124,8 +1161,8 @@ function PaymentCheckout({
                   <section className="checkout-info-card checkout-info-card--location">
                     <div className="checkout-info-card__heading">
                       <div>
-                        <p className="payment-panel__eyebrow">Outstanding order payment</p>
-                        <h2>{paymentIntent?.orderNumber || "Secure payment link"}</h2>
+                        <p className="payment-panel__eyebrow">{isShippingBalancePayment ? "Shipping payment" : "Outstanding order payment"}</p>
+                        <h2>{targetOrder?.orderNumber || paymentIntent?.orderNumber || "Secure payment link"}</h2>
                       </div>
                     </div>
                     <div className="checkout-info-card__details">
@@ -1160,7 +1197,7 @@ function PaymentCheckout({
                         {fieldErrors.customerName ? <small className="payment-field__error">{fieldErrors.customerName}</small> : null}
                     </label>
                     <label className="payment-field">
-                        <span>Phone / WhatsApp Number <em aria-hidden="true">*</em></span>
+                        <span>Phone / WhatsApp Number {!isShippingBalancePayment && <em aria-hidden="true">*</em>}</span>
                       <input
                           id="payment-customerPhone"
                         type="tel"
@@ -1171,7 +1208,7 @@ function PaymentCheckout({
                           }}
                           aria-invalid={Boolean(fieldErrors.customerPhone)}
                         autoComplete="tel"
-                        required
+                        required={!isShippingBalancePayment}
                       />
                         {fieldErrors.customerPhone ? <small className="payment-field__error">{fieldErrors.customerPhone}</small> : null}
                     </label>
@@ -1199,12 +1236,11 @@ function PaymentCheckout({
                   <section className="payment-summary payment-summary--topup">
                     <div className="payment-summary__header">
                       <p>Shipping balance</p>
-                      <strong>{paymentIntent?.productName || targetOrder?.orderNumber || "Top-up"}</strong>
+                      <strong>{orderBalanceContext?.selectedItem?.product_name || targetOrder?.orderNumber || "Shipping balance"}</strong>
                     </div>
                     <div className="payment-summary__rows">
                       <div className="payment-summary__row">
-                        <span>Remaining Balance</span>
-                        <strong>{formatGhanaCedis(summaryTotal)}</strong>
+                        <span>Outstanding balance</span><strong>{formatGhanaCedis(orderBalanceContext?.selectedBalance ?? summaryTotal)}</strong></div><div className="payment-summary__row"><span>Pay now ({paymentIntent?.shippingMode === "partial" ? "partial" : "full"})</span><strong>{formatGhanaCedis(summaryTotal)}</strong>
                       </div>
                     </div>
                   </section>
@@ -1225,6 +1261,7 @@ function PaymentCheckout({
               <PaymentSummary shippingAddress={shippingAddress} cartRows={cartRows} totals={totals} />
             )}
 
+            {!isShippingBalancePayment && <>
             <section className="checkout-info-card checkout-phase-card checkout-coupon-card">
               <div className="checkout-phase-card__header">
                 <span className="checkout-phase-card__icon" aria-hidden="true">%</span>
@@ -1278,6 +1315,7 @@ function PaymentCheckout({
               <p className="checkout-phase-card__note">Contact us for more information about delivery options.</p>
             </section>
 
+            </>}
             <section className="checkout-info-card checkout-phase-card checkout-payment-info-card">
               <div className="checkout-phase-card__header">
                 <span className="checkout-phase-card__icon" aria-hidden="true">&#128274;</span>
@@ -1384,7 +1422,7 @@ function PaymentCheckout({
                     }}
                     aria-invalid={Boolean(fieldErrors.agreeToTerms)}
                   />
-                  <span>I confirm that my order details and delivery address are correct.</span>
+                  <span>{isShippingBalancePayment ? "I confirm the selected shipping payment amount." : "I confirm that my order details and delivery address are correct."}</span>
                 </label>
                 {fieldErrors.agreeToTerms ? <p className="payment-field__error">{fieldErrors.agreeToTerms}</p> : null}
 
@@ -1779,7 +1817,7 @@ function PaymentStatusPage({
   const heading =
     displayVariant === "success"
       ? paymentPurpose === "shipping-balance"
-        ? "Your shipping balance has been received."
+        ? "Your shipping payment has been received."
         : "Thank you. Your order has been received."
       : displayVariant === "failed"
         ? "We could not complete your payment."
@@ -1792,7 +1830,7 @@ function PaymentStatusPage({
       ? "Your payment was verified, but we are still synchronizing the order. No additional payment is required. Use Check Payment Status to safely retry the synchronization."
       : displayVariant === "success"
       ? paymentPurpose === "shipping-balance"
-        ? "Your order has been updated and the remaining shipping balance has been recorded."
+        ? "Your payment has been verified and your remaining shipping balance has been updated."
         : "Your order has been saved in your history and a receipt is ready."
       : displayVariant === "failed"
         ? "No confirmed payment has been recorded for this order."
@@ -1817,7 +1855,7 @@ function PaymentStatusPage({
       return;
     }
 
-    navigate("/profile/orders");
+    navigate(paymentPurpose === "shipping-balance" ? "/profile/shipments" : "/profile/orders");
   };
 
   const handleReceipt = async () => {

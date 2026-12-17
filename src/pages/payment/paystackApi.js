@@ -60,11 +60,13 @@ export function loadOrderBalancePaymentContext(orderId, paymentToken) {
   });
 }
 
-export function loadShippingBalancePaymentContext(orderId, paymentToken, accessToken = "") {
+export function loadShippingBalancePaymentContext(orderId, paymentToken, accessToken = "", selection = {}) {
   const normalizedOrderId = String(orderId ?? "").trim();
   const normalizedToken = String(paymentToken ?? "").trim();
 
-  return requestJson(`/api/payments/shipping-balance?orderId=${encodeURIComponent(normalizedOrderId)}`, {
+  const params = new URLSearchParams({orderId: normalizedOrderId});
+  if (selection.itemId) { params.set("itemId", selection.itemId); params.set("shippingMode", selection.shippingMode || "full"); params.set("amount", String(selection.amount ?? "")); }
+  return requestJson(`/api/payments/shipping-balance?${params}`, {
     headers: {
       ...(normalizedToken ? { "X-Shipping-Payment-Token": normalizedToken } : {}),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),

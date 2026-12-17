@@ -114,6 +114,7 @@ function normalizeOrderItemRecord(item = {}) {
   const availabilityType = normalizeAvailabilityType(readField(item, "availabilityType", "availability_type"));
 
   return {
+    id: clean(readField(item, "id", "id")),
     key: clean(readField(item, "key", "id")) || `${clean(readField(item, "productSlug", "product_slug"))}-${clean(readField(item, "productId", "product_id"))}`,
     productId: clean(readField(item, "productId", "product_id")),
     slug: clean(readField(item, "productSlug", "product_slug")),
@@ -178,6 +179,7 @@ function mapOrderBundleToLegacyViewModel(bundle = {}, fallbackItems = []) {
     shippingAddressId: clean(readField(order, "shippingAddressId", "shipping_address_id")),
     shippingAddress: normalizeShippingAddressSnapshot(shippingAddressSnapshot),
     subtotal: normalizeNumber(readField(order, "subtotal", "subtotal"), 0),
+    orderCreditApplied: normalizeNumber(readField(order, "orderCreditApplied", "order_credit_applied"), 0),
     shippingTotal: normalizeNumber(readField(order, "shippingTotal", "shipping_total"), 0),
     total: normalizeNumber(readField(order, "total", "total"), 0),
     amountDueNow: normalizeNumber(readField(order, "amountDueNow", "amount_due_now"), 0),
