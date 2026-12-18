@@ -36345,9 +36345,13 @@ body[data-theme="dark"] .admin-orders-modal__success {
   position: fixed;
   z-index: 12000;
   inset: 0;
+  box-sizing: border-box;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  padding: 1rem;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .customer-onboarding__scrim {
@@ -36361,9 +36365,13 @@ body[data-theme="dark"] .admin-orders-modal__success {
 .customer-onboarding__dialog {
   position: relative;
   z-index: 1;
+  box-sizing: border-box;
   width: min(100%, 560px);
-  max-height: min(90vh, 680px);
-  overflow: auto;
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(100%, 680px);
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 2.25rem 2rem 1.75rem;
   border: 1px solid rgba(28, 63, 183, 0.18);
   border-radius: 22px;
@@ -36466,9 +36474,13 @@ body[data-theme="dark"] .admin-orders-modal__success {
   position: fixed;
   z-index: 3;
   inset: 0;
+  box-sizing: border-box;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  padding: 1.25rem;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .customer-onboarding__help-scrim {
@@ -36482,7 +36494,12 @@ body[data-theme="dark"] .admin-orders-modal__success {
 .customer-onboarding__help-dialog {
   position: relative;
   z-index: 1;
+  box-sizing: border-box;
   width: min(100%, 500px);
+  min-width: 0;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 1.5rem;
   border: 1px solid rgba(28, 63, 183, 0.2);
   border-radius: 20px;
@@ -36631,10 +36648,6 @@ body[data-theme="dark"] .customer-onboarding__help-copy {
 }
 
 @media (max-width: 600px) {
-  .customer-onboarding {
-    padding: 1rem;
-  }
-
   .customer-onboarding__dialog {
     padding: 2rem 1.15rem 1.25rem;
     border-radius: 18px;
@@ -36645,11 +36658,11 @@ body[data-theme="dark"] .customer-onboarding__help-copy {
    Keep the notification and installation-help dialogs on their own layouts. */
 .customer-onboarding__dialog.customer-onboarding__dialog--compact {
   box-sizing: border-box;
-  width: 448px;
-  max-width: min(100%, calc(100vw - 32px));
+  width: min(100%, 448px);
+  max-width: 100%;
   min-width: 0;
   height: 345.333px;
-  max-height: calc(100dvh - 32px);
+  max-height: 100%;
   padding: 24px 23.666px;
   display: flex;
   flex-direction: column;
@@ -36724,11 +36737,69 @@ body[data-theme="dark"] .customer-onboarding__help-copy {
   min-height: 36px;
 }
 
-@media (max-width: 479px) {
+@media (max-width: 600px) {
   .customer-onboarding__dialog.customer-onboarding__dialog--compact {
-    padding: 20px 16px;
+    width: min(100%, 380px);
     height: auto;
-    min-height: min(345.333px, calc(100dvh - 32px));
+    min-height: 0;
+    padding: 28px 18px 16px;
+    border-radius: 18px;
+    gap: 9px;
+    justify-content: flex-start;
+  }
+
+  .customer-onboarding__dialog--compact .customer-onboarding__close {
+    top: 10px;
+    right: 10px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .customer-onboarding__dialog--compact .customer-onboarding__icon {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 2px;
+    border-radius: 14px;
+  }
+
+  .customer-onboarding__dialog--compact .customer-onboarding__eyebrow {
+    flex: none;
+    max-width: 100%;
+    font-size: 10px;
+    line-height: 15px;
+  }
+
+  .customer-onboarding__dialog--compact h2 {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    font-size: 19px;
+    line-height: 24px;
+    text-wrap: balance;
+  }
+
+  .customer-onboarding__dialog--compact p:not(.customer-onboarding__eyebrow) {
+    flex: none;
+    min-width: 0;
+    margin: 3px 0 7px;
+    font-size: 14px;
+    line-height: 21px;
+  }
+
+  .customer-onboarding__dialog--compact .customer-onboarding__primary,
+  .customer-onboarding__dialog--compact .customer-onboarding__secondary {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    white-space: normal;
+    line-height: 1.35;
+  }
+
+  .customer-onboarding__help-dialog {
+    padding: 20px;
+    border-radius: 18px;
   }
 }
 
