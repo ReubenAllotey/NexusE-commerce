@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useCategoryRecords } from "../../../shared/categoryStorage";
 import { supabase } from "../../../lib/supabaseClient";
 import {
@@ -519,6 +520,11 @@ function ProductEditorForm({
 }) {
   const [formData, setFormData] = useState(() => buildImageEntries(initialProduct));
   const [submitError, setSubmitError] = useState("");
+  const requiresShippingAdjustment = /existing shipping obligations require an audited shipping fee adjustment/i.test(submitError);
+  const adjustmentParams = new URLSearchParams({
+    productId: String(initialProduct?.id ?? ""),
+    newShippingFee: String(formData.shippingFee ?? ""),
+  });
   const [generateError, setGenerateError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -1417,6 +1423,7 @@ function ProductEditorForm({
             step="0.01"
             placeholder="Leave blank for pending"
           />
+          {initialProduct?.id ? <small className="admin-product-form__hint">Products with existing shipping obligations require an audited adjustment.</small> : null}
         </Field>
 
         <Field>
@@ -2229,7 +2236,14 @@ function ProductEditorForm({
       </p>
 
       {generateError ? <p className="admin-product-form__error">{generateError}</p> : null}
-      {submitError ? <p className="admin-product-form__error">{submitError}</p> : null}
+      {requiresShippingAdjustment ? (
+        <div className="admin-product-form__error" role="alert">
+          <p>This product has existing shipping obligations. Use the shipping fee adjustment to preview affected orders, balances and credits before confirming.</p>
+          {formData.shippingFee === "" ? <p>Existing obligations cannot be changed to a pending fee. Enter a non-negative shipping amount to continue.</p> : null}
+          <Link className="admin-products-action admin-products-action--edit" to={`/admin/shipment?${adjustmentParams.toString()}`}>Review shipping fee adjustment</Link>
+          <p>Other unsaved product edits will not be saved when you leave this page.</p>
+        </div>
+      ) : submitError ? <p className="admin-product-form__error" role="alert">{submitError}</p> : null}
 
       <div className="admin-product-form__actions">
         <button

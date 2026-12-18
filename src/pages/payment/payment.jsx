@@ -15,7 +15,7 @@ import {
 } from "../../shared/shippingCheckout";
 import { shippingMinor } from "../../shared/shippingPaymentSelection";
 import { getShippingAccounting } from "../../shared/shippingPayment";
-import { compactGuestCheckoutRows } from "../../shared/guestCheckoutPayload";
+import { compactGuestCheckoutRows, normalizeGuestCheckoutPhone } from "../../shared/guestCheckoutPayload";
 import { getPaymentAmountCedis } from "../../shared/paymentAmount";
 import {
   clearCheckoutDraft,
@@ -749,6 +749,9 @@ function PaymentCheckout({
     }
     if (!customerName.trim()) nextFieldErrors.customerName = "Full name is required.";
     if (!isShippingBalancePayment && !customerPhone.trim()) nextFieldErrors.customerPhone = "Phone number is required.";
+    else if (!authUser && !isShippingBalancePayment && !isOrderBalancePayment && !normalizeGuestCheckoutPhone(customerPhone)) {
+      nextFieldErrors.customerPhone = "Enter a valid phone / WhatsApp number.";
+    }
     if (!customerEmail.trim()) nextFieldErrors.customerEmail = "Email address is required.";
     else if (!isReasonableEmail(customerEmail)) nextFieldErrors.customerEmail = "Enter a valid email address.";
     if (paymentMethod === "mobile-money" && !mobileReady) {
@@ -836,6 +839,7 @@ function PaymentCheckout({
             guestCheckoutEmail: checkoutCustomerEmail,
             ...(validCoupon?{couponCode:validCoupon.code,couponSubtotalMinor:validCoupon.subtotalMinor,couponDiscountMinor:validCoupon.discountMinor,guestCouponToken}:{}),
             guestCheckoutName: checkoutCustomerName,
+            guestCheckoutPhone: checkoutCustomerPhone,
             guestCheckoutOwnerKey: checkoutOwnerKey,
             batchNumber: checkoutBatchNumber,
             shippingAddress,

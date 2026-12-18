@@ -478,6 +478,10 @@ function getCustomerRows({ users = [], orders = [], payments = [], addresses = [
     const phoneNumber =
       addressIndex.get(normalizeKey(customer.customerId)) ||
       addressIndex.get(normalizeKey(customer.email)) ||
+      [...customer.orders]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map(order => normalizeText(order.shippingAddress?.phoneNumber || order.shippingAddress?.phone_number))
+        .find(Boolean) ||
       "";
 
     if (phoneNumber) {

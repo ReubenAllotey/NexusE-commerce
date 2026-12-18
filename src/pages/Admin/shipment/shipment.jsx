@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { loadAdminSession } from "../Auth/adminAuthStorage";
 import { formatShortDate } from "../adminHelpers";
 import { supabase } from "../../../lib/supabaseClient";
@@ -97,8 +97,13 @@ function ShipmentPage({ authUser = null }) {
   const [stageDraft, setStageDraft] = useState([]);
   const [trackDraft, setTrackDraft] = useState(EMPTY_TRACK);
   const [trackModalOpen, setTrackModalOpen] = useState(false);
-  const [feeModalOpen, setFeeModalOpen] = useState(false);
-  const [feeDraft, setFeeDraft] = useState(EMPTY_FEE);
+  const [shippingParams] = useSearchParams();
+  const requestedProductId = shippingParams.get("productId") || "";
+  const [feeModalOpen, setFeeModalOpen] = useState(Boolean(requestedProductId));
+  const [feeDraft, setFeeDraft] = useState(() => ({
+    productId: requestedProductId,
+    newShippingFee: requestedProductId ? shippingParams.get("newShippingFee") || "" : "",
+  }));
   const [feeSearch, setFeeSearch] = useState("");
   const [feePreview, setFeePreview] = useState(null);
   const [feePreviewPage, setFeePreviewPage] = useState(1);
@@ -499,7 +504,7 @@ function ShipmentPage({ authUser = null }) {
   const handlePreviewFee = async (event) => {
     event.preventDefault();
     const amount = Number(feeDraft.newShippingFee);
-    if (!selectedFeeProduct || !Number.isFinite(amount) || amount < 0) {
+    if (!selectedFeeProduct || !clean(feeDraft.newShippingFee) || !Number.isFinite(amount) || amount < 0) {
       setError("Select a product and enter a valid non-negative shipping fee.");
       return;
     }
@@ -689,6 +694,7 @@ function ShipmentPage({ authUser = null }) {
                 <label className="admin-shipment-modal__field"><span>Current shipping fee</span><input className="admin-shipment-fee-modal__readonly" value={selectedFeeProduct?.shippingFee == null ? "Pending" : `GHS ${Number(selectedFeeProduct.shippingFee).toFixed(2)}`} readOnly /></label>
                 <label className="admin-shipment-modal__field"><span>New shipping fee (GHS)</span><input type="number" min="0" step="0.01" value={feeDraft.newShippingFee} onChange={(event) => { setFeeDraft((current) => ({ ...current, newShippingFee: event.target.value })); setFeePreview(null); setFeePreviewPage(1); }} placeholder="0.00" /></label>
               </div>
+              {error ? <p className="admin-shipment-modal__error" role="alert">{error}</p> : null}
               {feePreview ? <div className="admin-shipment-adjustment-preview">
                 <div className="admin-shipment-fee-summary"><div><span>Old fee</span><strong>GHS {Number(feePreview.currentShippingFee || 0).toFixed(2)}</strong></div><div><span>New fee</span><strong>GHS {Number(feePreview.newShippingFee || 0).toFixed(2)}</strong></div><div><span>Difference</span><strong>{Number(feePreview.newShippingFee || 0) >= Number(feePreview.currentShippingFee || 0) ? "+" : "-"}GHS {Math.abs(Number(feePreview.newShippingFee || 0) - Number(feePreview.currentShippingFee || 0)).toFixed(2)}</strong></div></div>
                 <div className="admin-shipment-fee-summary admin-shipment-fee-summary--secondary"><div><span>eligible order items</span><strong>{previewOrders.length}</strong></div><div><span>Additional balance</span><strong>GHS {previewOrders.reduce((sum, row) => sum + Number(row.additionalDue || 0), 0).toFixed(2)}</strong></div><div><span>Credit generated</span><strong>GHS {(previewOrders.reduce((sum, row) => sum + Number(row.creditIssuedMinor || 0), 0) / 100).toFixed(2)}</strong></div></div>

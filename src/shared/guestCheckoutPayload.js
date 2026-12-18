@@ -30,3 +30,17 @@ export function compactGuestCheckoutRows(rows = []) {
     };
   });
 }
+
+// Checkout contact details are separate from the number used to authorize payment.
+export function normalizeGuestCheckoutPhone(value) {
+  const raw = String(value ?? "").trim();
+  if (!/^[+\d\s().-]+$/.test(raw)) return "";
+  const normalized = raw.replace(/[^\d+]/g, "");
+  return /^\+?\d{7,15}$/.test(normalized) ? normalized : "";
+}
+
+export function guestShippingAddressWithContact(address, checkoutPhone) {
+  if (!address || typeof address !== "object" || Array.isArray(address)) return null;
+  const phone = normalizeGuestCheckoutPhone(String(checkoutPhone ?? "").trim() || address.phoneNumber || address.phone_number);
+  return phone ? { ...address, phoneNumber: phone } : null;
+}

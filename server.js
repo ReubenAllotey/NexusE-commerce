@@ -1,7 +1,7 @@
 import { resolveShippingPaymentSelection } from "./src/shared/shippingPaymentSelection.js";
 import { normalizeManualDocument } from "./src/lib/manualDocuments.js";
 import crypto from "node:crypto";
-import { compactGuestCheckoutRows } from "./src/shared/guestCheckoutPayload.js";
+import { compactGuestCheckoutRows, guestShippingAddressWithContact } from "./src/shared/guestCheckoutPayload.js";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -1227,7 +1227,7 @@ async function provisionGuestAccountAfterVerifiedPayment(email, fullName, phoneN
   const result = await createGuestAuthAccount(cleanEmail, fullName, phoneNumber);
   const userId = clean(result?.user?.id);
   const normalizedPhone = normalizeGuestPhone(phoneNumber);
-  if (userId && normalizedPhone) {
+  if (userId && normalizedPhone && result.created && !result.profile?.phone_number) {
     try {
       await syncGuestProfilePhone(userId, normalizedPhone);
       result.profile = await loadProfileById(userId);
@@ -7466,7 +7466,7 @@ async function handleInitialize(req, res) {
   if (isGuestCheckout) {
     const guestEmail = clean(body.guestCheckoutEmail).toLowerCase();
     const guestName = clean(body.guestCheckoutName) || guestEmail.split("@")[0] || "Guest Customer";
-    const shippingAddress = body.shippingAddress ?? null;
+    let shippingAddress = body.shippingAddress ?? null;
     const cartRows = Array.isArray(body.cartRows) ? body.cartRows : [];
 
     if (!guestEmail) {
@@ -7476,6 +7476,13 @@ async function handleInitialize(req, res) {
 
     if (!shippingAddress || typeof shippingAddress !== "object" || Array.isArray(shippingAddress)) {
       sendJson(res, 400, { ok: false, message: "A shipping address is required for guest checkout." });
+      return;
+    }
+
+    // Persist the actual checkout contact, not the Mobile Money payer's number.
+    shippingAddress = guestShippingAddressWithContact(shippingAddress, body.guestCheckoutPhone);
+    if (!shippingAddress) {
+      sendJson(res, 400, { ok: false, message: "Enter a valid phone / WhatsApp number in your checkout contact details." });
       return;
     }
 
@@ -8605,7 +8612,12 @@ async function handleVerify(req, res, reference) {
         guestAccount = await provisionGuestAccountAfterVerifiedPayment(
           guestEmail,
           guestName,
-          normalizeGuestPhone(metadata.phoneNumber || metadata.phone_number),
+          normalizeGuestPhone(
+            persistedGuestOrder.order.shipping_address_snapshot?.phoneNumber
+              || persistedGuestOrder.order.shipping_address_snapshot?.phone_number
+              || persistedGuestOrder.order.customer_phone
+              || persistedGuestOrder.order.phone_number,
+          ),
         );
       } catch (accountError) {
         // Payment and order confirmation must not depend on account creation.
