@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blankCoupon, normalizeCoupon, couponExample, couponToDraft, generateCouponCode } from "../src/pages/Admin/couponRules.js";
+import { blankCoupon, normalizeCoupon, couponExample, couponToDraft, generateCouponCode, requiredCouponErrors } from "../src/pages/Admin/couponRules.js";
 
 const sample = (extra = {}) => ({ ...blankCoupon(), name: "December promotion", code: " nexus20 ", ...extra });
 
@@ -49,4 +49,19 @@ test("dates round trip in Accra time and edits preserve revision", () => {
 
 test("generated code uses the expected safe characters", () => {
   assert.match(generateCouponCode(), /^NEXUS-[A-HJ-NP-Z2-9]{8}$/);
+});
+
+test("reports every missing required coupon field and ignores optional blanks", () => {
+  assert.deepEqual(requiredCouponErrors(sample({name:" ",code:"",discountType:"",discount:" "})), {
+    name:"Enter a campaign name.",
+    code:"Enter or generate a coupon code.",
+    discountType:"Select a discount type.",
+    discount:"Enter a discount percentage.",
+  });
+  assert.deepEqual(requiredCouponErrors(sample({discountType:"fixed",discount:""})), {
+    discount:"Enter a discount amount in GHS.",
+  });
+  assert.deepEqual(requiredCouponErrors(sample({minimumTotal:"",maximumDiscount:"",maxUses:"",maxUsesPerCustomer:"",startsAt:"",endsAt:""})), {});
+  assert.throws(() => normalizeCoupon(sample({discount:""})), /Enter a discount percentage/);
+  assert.throws(() => normalizeCoupon(sample({code:""})), /Enter or generate a coupon code/);
 });

@@ -12,3 +12,46 @@
 .coupon-toolbar,.coupon-actions{display:flex;gap:8px;align-items:center}.coupon-table-wrap{overflow-x:auto}.coupon-history table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}.coupon-history th,.coupon-history td{padding:12px;border-bottom:1px solid var(--coupon-border);vertical-align:middle}.coupon-history th{color:var(--coupon-muted);font-size:12px;white-space:nowrap}.coupon-history td small{display:block;color:var(--coupon-muted);margin-top:3px}.coupon-tag{display:inline-block;white-space:nowrap;border-radius:8px;background:var(--coupon-soft);padding:5px 8px;font-size:12px}.coupon-tag.enabled{color:#08784e;background:#e4f8ee}.coupon-error{color:#b42318;font-weight:600}.coupon-success{color:#08784e;font-weight:600}
 body[data-theme=dark] .coupon-admin{--coupon-surface:#172133;--coupon-ink:#f0f4fd;--coupon-muted:#aab8cf;--coupon-border:#334155;--coupon-soft:#202d42}body[data-theme=dark] .coupon-example-total{color:#8cb4ff}body[data-theme=dark] .coupon-error{color:#fda4af}body[data-theme=dark] .coupon-success{color:#6ee7b7}
 @media(max-width:1000px){.coupon-workspace{grid-template-columns:minmax(0,1fr)}}@media(max-width:560px){.coupon-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.coupon-fields{grid-template-columns:minmax(0,1fr)}.coupon-panel{padding:14px}.coupon-toolbar{width:100%}.coupon-heading .coupon-primary{width:100%}}
+
+/* Match the white manual-document workspace without affecting other admin pages. */
+.coupon-admin {
+  box-sizing: border-box;
+  min-height: 0;
+  background: #fff;
+}
+.admin-layout-page:has(.coupon-admin) {
+  background: #fff;
+}
+body[data-theme="dark"] .coupon-admin,
+body[data-theme="dark"] .admin-layout-page:has(.coupon-admin) {
+  background: #0b1220;
+}
+
+.coupon-required-note {
+  margin: -6px 0 14px;
+  font-size: 12px;
+  color: var(--coupon-muted);
+}
+.coupon-required-mark,
+.coupon-field-error {
+  color: #b42318;
+  font-weight: 600;
+}
+.coupon-field-error {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.coupon-admin input[aria-invalid="true"],
+.coupon-admin select[aria-invalid="true"] {
+  border-color: #b42318;
+  box-shadow: 0 0 0 1px #b42318;
+}
+body[data-theme="dark"] .coupon-required-mark,
+body[data-theme="dark"] .coupon-field-error {
+  color: #fda4af;
+}
+body[data-theme="dark"] .coupon-admin input[aria-invalid="true"],
+body[data-theme="dark"] .coupon-admin select[aria-invalid="true"] {
+  border-color: #fda4af;
+  box-shadow: 0 0 0 1px #fda4af;
+}

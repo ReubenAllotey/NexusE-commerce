@@ -34,7 +34,20 @@ function accraTimestamp(value, label) {
   return date.toISOString();
 }
 
+export function requiredCouponErrors(draft) {
+  const errors = {};
+  if (!String(draft.name ?? "").trim()) errors.name = "Enter a campaign name.";
+  if (!String(draft.code ?? "").trim()) errors.code = "Enter or generate a coupon code.";
+  if (!["percentage", "fixed"].includes(draft.discountType)) errors.discountType = "Select a discount type.";
+  if (!String(draft.discount ?? "").trim()) {
+    errors.discount = draft.discountType === "fixed" ? "Enter a discount amount in GHS." : "Enter a discount percentage.";
+  }
+  return errors;
+}
+
 export function normalizeCoupon(draft) {
+  const requiredError = Object.values(requiredCouponErrors(draft))[0];
+  if (requiredError) throw new Error(requiredError);
   const code = String(draft.code ?? "").trim().toUpperCase();
   const name = String(draft.name ?? "").trim();
   if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) throw new Error("Enter a coupon code of 3–32 letters, numbers, hyphens or underscores.");

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
-import { blankCoupon, couponToDraft, normalizeCoupon, generateCouponCode, couponExample } from "./couponRules";
+import { blankCoupon, couponToDraft, normalizeCoupon, generateCouponCode, couponExample, requiredCouponErrors } from "./couponRules";
 import "./coupons.css";
 
 const money = (minor) => new Intl.NumberFormat("en-GH", { style: "currency", currency: "GHS" }).format(minor / 100);
@@ -22,12 +22,21 @@ export default function Coupons() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [showRequiredErrors, setShowRequiredErrors] = useState(false);
   const [listError, setListError] = useState("");
   const [message, setMessage] = useState("");
   const [sampleTotal, setSampleTotal] = useState("100");
   const lock = useRef(false);
   const editor = useRef(null);
   const update = (key, value) => setDraft(d => ({...d, [key]:value}));
+  const requiredErrors = showRequiredErrors ? requiredCouponErrors(draft) : {};
+  const invalidProps = (key, id) => ({
+    "aria-invalid": Boolean(requiredErrors[key]),
+    "aria-describedby": requiredErrors[key] ? id + "-error" : undefined,
+  });
+  const fieldError = (key, id) => requiredErrors[key] && (
+    <span className="coupon-field-error" id={id + "-error"}>{requiredErrors[key]}</span>
+  );
 
   async function load() {
     setLoading(true); setListError("");
@@ -46,7 +55,7 @@ export default function Coupons() {
 
   function start(row) {
     setDraft(row ? couponToDraft(row) : blankCoupon());
-    setError(""); setMessage("");
+    setError(""); setMessage(""); setShowRequiredErrors(false);
     editor.current?.scrollIntoView({behavior:"smooth",block:"start"});
   }
 
@@ -54,6 +63,14 @@ export default function Coupons() {
     event.preventDefault();
     if (lock.current) return;
     setError(""); setMessage("");
+    const missing = requiredCouponErrors(draft);
+    if (Object.keys(missing).length) {
+      setShowRequiredErrors(true);
+      const fieldIds = {name:"coupon-name",code:"coupon-code",discountType:"coupon-type",discount:"coupon-value"};
+      editor.current?.querySelector("#" + fieldIds[Object.keys(missing)[0]])?.focus();
+      return;
+    }
+    setShowRequiredErrors(false);
     let payload;
     try { payload = normalizeCoupon(draft); }
     catch (e) { setError(e.message); return; }
@@ -108,14 +125,31 @@ export default function Coupons() {
       <div><span>Disabled / draft</span><strong>{rows.filter(r => !r.enabled).length}</strong></div>
     </div>
     <div className="coupon-workspace">
-      <form ref={editor} className="coupon-panel coupon-form" onSubmit={save}>
+      <form ref={editor} className="coupon-panel coupon-form" onSubmit={save} noValidate>
         <h2>{draft.id ? "Edit coupon" : "Create coupon"}</h2>
+        <p className="coupon-required-note"><span className="coupon-required-mark" aria-hidden="true">*</span> Required fields</p>
         <fieldset disabled={busy}>
-          <div className="coupon-field"><label htmlFor="coupon-name">Campaign name *</label><input id="coupon-name" maxLength={100} required value={draft.name} onChange={e=>update("name",e.target.value)} placeholder="December promotion"/></div>
-          <div className="coupon-field"><label htmlFor="coupon-code">Coupon code *</label><div className="coupon-code-row"><input id="coupon-code" required maxLength={32} value={draft.code} onChange={e=>update("code",e.target.value.toUpperCase())} placeholder="NEXUS20"/><button type="button" onClick={()=>update("code",generateCouponCode())}>Generate</button></div></div>
+          <div className="coupon-field">
+            <label htmlFor="coupon-name">Campaign name <span className="coupon-required-mark" aria-hidden="true">*</span></label>
+            <input id="coupon-name" maxLength={100} required {...invalidProps("name","coupon-name")} value={draft.name} onChange={e=>update("name",e.target.value)} placeholder="December promotion"/>
+            {fieldError("name","coupon-name")}
+          </div>
+          <div className="coupon-field">
+            <label htmlFor="coupon-code">Coupon code <span className="coupon-required-mark" aria-hidden="true">*</span></label>
+            <div className="coupon-code-row"><input id="coupon-code" required {...invalidProps("code","coupon-code")} maxLength={32} value={draft.code} onChange={e=>update("code",e.target.value.toUpperCase())} placeholder="NEXUS20"/><button type="button" onClick={()=>update("code",generateCouponCode())}>Generate</button></div>
+            {fieldError("code","coupon-code")}
+          </div>
           <div className="coupon-fields">
-            <div className="coupon-field"><label htmlFor="coupon-type">Discount type *</label><select id="coupon-type" value={draft.discountType} onChange={e=>update("discountType",e.target.value)}><option value="percentage">Percentage</option><option value="fixed">Fixed amount (GHS)</option></select></div>
-            <div className="coupon-field"><label htmlFor="coupon-value">{draft.discountType==="percentage"?"Percentage (%)":"Amount (GHS)"} *</label><input id="coupon-value" required inputMode="decimal" value={draft.discount} onChange={e=>update("discount",e.target.value)}/></div>
+            <div className="coupon-field">
+              <label htmlFor="coupon-type">Discount type <span className="coupon-required-mark" aria-hidden="true">*</span></label>
+              <select id="coupon-type" required {...invalidProps("discountType","coupon-type")} value={draft.discountType} onChange={e=>update("discountType",e.target.value)}><option value="percentage">Percentage</option><option value="fixed">Fixed amount (GHS)</option></select>
+              {fieldError("discountType","coupon-type")}
+            </div>
+            <div className="coupon-field">
+              <label htmlFor="coupon-value">{draft.discountType==="percentage"?"Percentage (%)":"Amount (GHS)"} <span className="coupon-required-mark" aria-hidden="true">*</span></label>
+              <input id="coupon-value" required {...invalidProps("discount","coupon-value")} inputMode="decimal" value={draft.discount} onChange={e=>update("discount",e.target.value)}/>
+              {fieldError("discount","coupon-value")}
+            </div>
             <div className="coupon-field"><label htmlFor="coupon-min">Minimum product subtotal (GHS)</label><input id="coupon-min" inputMode="decimal" value={draft.minimumTotal} onChange={e=>update("minimumTotal",e.target.value)} placeholder="No minimum"/></div>
             <div className="coupon-field"><label htmlFor="coupon-max">Maximum discount (GHS)</label><input id="coupon-max" inputMode="decimal" value={draft.maximumDiscount} onChange={e=>update("maximumDiscount",e.target.value)} placeholder="No cap"/></div>
             <div className="coupon-field"><label htmlFor="coupon-uses">Total usage limit</label><input id="coupon-uses" inputMode="numeric" value={draft.maxUses} onChange={e=>update("maxUses",e.target.value)} placeholder="Unlimited"/><small>Example: 5 orders across all customers.</small></div>
@@ -124,6 +158,7 @@ export default function Coupons() {
             <div className="coupon-field"><label htmlFor="coupon-end">Expires (Ghana time)</label><input id="coupon-end" type="datetime-local" value={draft.endsAt} onChange={e=>update("endsAt",e.target.value)}/></div>
           </div>
           <label className="coupon-check"><input type="checkbox" checked={draft.enabled} onChange={e=>update("enabled",e.target.checked)}/> Enable coupon at checkout</label>
+          {Object.keys(requiredErrors).length > 0 && <p className="coupon-error" role="alert">Complete the highlighted required fields before saving.</p>}
           {error && <p className="coupon-error" role="alert">{error}</p>}
           <button type="submit" className="coupon-primary">{busy?"Saving…":draft.id?"Save changes":"Create coupon"}</button>
         </fieldset>
