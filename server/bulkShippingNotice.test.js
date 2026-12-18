@@ -218,6 +218,51 @@ test("bulk admin UI previews all eligible orders before queueing", () => {
   assert.match(adminOrdersSource, /all eligible orders/);
 });
 
+test("bulk resend override refreshes eligibility before enabling confirmation", async () => {
+  const start = adminOrdersSource.indexOf("  const refreshBulkShippingOverridePreview = async");
+  const end = adminOrdersSource.indexOf("  const handleQueueBulkShippingNotices = async", start);
+  const requests = [];
+  const state = { override: false, reason: "", preview: null, loading: false, error: "" };
+  let fail = false;
+  const context = {
+    bulkShippingMode: "resend", bulkShippingLoading: false, bulkShippingSaving: false, bulkShippingResult: null,
+    bulkShippingPreviewRequestRef: { current: 0 },
+    supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "test-token" } } }) } },
+    fetch: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push(body);
+      return { ok: !fail, json: async () => fail ? { message: "Preview unavailable" } : ({
+        ok: true, mode: "resend", overrideCooldown: body.overrideCooldown,
+        summary: { eligibleOrders: body.overrideCooldown ? 7 : 0 },
+      }) };
+    },
+    setBulkShippingLoading: (value) => { state.loading = value; },
+    setBulkShippingError: (value) => { state.error = value; },
+    setBulkShippingPreview: (value) => { state.preview = value; },
+    setBulkShippingOverride: (value) => { state.override = value; },
+    setBulkShippingOverrideReason: (value) => { state.reason = value; },
+  };
+  vm.runInNewContext(`${adminOrdersSource.slice(start, end)}\nthis.refresh = refreshBulkShippingOverridePreview;`, context);
+  await context.refresh(true);
+  assert.deepEqual(requests[0], { action: "preview", mode: "resend", overrideCooldown: true });
+  assert.equal(state.preview.summary.eligibleOrders, 7);
+  assert.equal(state.override, true);
+  state.reason = "Test override";
+  fail = true;
+  await context.refresh(false);
+  assert.equal(state.override, true);
+  assert.equal(state.preview.summary.eligibleOrders, 7);
+  assert.equal(state.error, "Preview unavailable");
+  fail = false;
+  await context.refresh(false);
+  assert.equal(state.override, false);
+  assert.equal(state.preview.summary.eligibleOrders, 0);
+  assert.equal(state.reason, "");
+  assert.equal(state.loading, false);
+  assert.match(adminOrdersSource, /Boolean\(bulkShippingPreview\.overrideCooldown\) !== bulkShippingOverride/);
+  assert.match(adminOrdersSource, /bulkShippingOverride && !bulkShippingOverrideReason\.trim\(\)/);
+});
+
 test("shipping notice modal explains cooldowns and uses one stateful primary action", () => {
   assert.match(adminOrdersSource, /Send Shipping Payment Notice/);
   assert.match(adminOrdersSource, /Resend Shipping Payment Notice/);

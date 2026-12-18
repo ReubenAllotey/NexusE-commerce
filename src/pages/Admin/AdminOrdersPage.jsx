@@ -338,6 +338,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
   const [bulkShippingMode, setBulkShippingMode] = useState("initial");
   const [bulkShippingOverride, setBulkShippingOverride] = useState(false);
   const [bulkShippingOverrideReason, setBulkShippingOverrideReason] = useState("");
+  const bulkShippingPreviewRequestRef = useRef(0);
   const [ordersRefreshing, setOrdersRefreshing] = useState(false);
   const [ordersRefreshError, setOrdersRefreshError] = useState("");
   const [paymentNoticeOrderId, setPaymentNoticeOrderId] = useState(null);
@@ -572,6 +573,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
   };
 
   const closeBulkShippingModal = () => {
+    bulkShippingPreviewRequestRef.current += 1;
     setBulkShippingPreview(null);
     setBulkShippingResult(null);
     setBulkShippingLoading(false);
@@ -628,8 +630,45 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
     }
   };
 
+  const refreshBulkShippingOverridePreview = async (overrideCooldown) => {
+    if (bulkShippingMode !== "resend" || bulkShippingLoading || bulkShippingSaving || bulkShippingResult) return;
+    const requestId = ++bulkShippingPreviewRequestRef.current;
+    setBulkShippingLoading(true);
+    setBulkShippingError("");
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData?.session?.access_token) {
+        throw new Error(sessionError?.message || "Please sign in again to preview shipping notices.");
+      }
+      const response = await fetch("/api/admin/shipping-payment-notices/bulk", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({ action: "preview", mode: "resend", overrideCooldown }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.ok !== true || result.overrideCooldown !== overrideCooldown || result.mode !== "resend") {
+        throw new Error(result?.message || "Unable to refresh the shipping resend preview.");
+      }
+      if (requestId !== bulkShippingPreviewRequestRef.current) return;
+      setBulkShippingPreview(result);
+      setBulkShippingOverride(overrideCooldown);
+      if (!overrideCooldown) setBulkShippingOverrideReason("");
+    } catch (error) {
+      if (requestId !== bulkShippingPreviewRequestRef.current) return;
+      setBulkShippingError(error instanceof Error ? error.message : "Unable to refresh the shipping resend preview.");
+    } finally {
+      if (requestId === bulkShippingPreviewRequestRef.current) setBulkShippingLoading(false);
+    }
+  };
+
   const handleQueueBulkShippingNotices = async () => {
-    if (!bulkShippingPreview || bulkShippingSaving) return;
+    if (!bulkShippingPreview || bulkShippingLoading || bulkShippingSaving || bulkShippingResult
+      || !(bulkShippingPreview.summary?.eligibleOrders > 0)
+      || Boolean(bulkShippingPreview.overrideCooldown) !== bulkShippingOverride
+      || (bulkShippingMode === "resend" && bulkShippingOverride && !bulkShippingOverrideReason.trim())) return;
     setBulkShippingSaving(true);
     setBulkShippingError("");
     try {
@@ -1912,13 +1951,14 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
               {bulkShippingMode === "resend" ? (
                 <div className="admin-orders-bulk-shipping-modal__override">
                   <label>
-                    <input type="checkbox" checked={bulkShippingOverride} onChange={(event) => setBulkShippingOverride(event.target.checked)} />
+                    <input type="checkbox" checked={bulkShippingOverride} disabled={bulkShippingLoading || bulkShippingSaving || Boolean(bulkShippingResult)} onChange={(event) => void refreshBulkShippingOverridePreview(event.target.checked)} />
                     Override the 48-hour cooldown for eligible resends
                   </label>
                   {bulkShippingOverride ? (
                     <input
                       type="text"
                       value={bulkShippingOverrideReason}
+                      disabled={bulkShippingLoading || bulkShippingSaving || Boolean(bulkShippingResult)}
                       onChange={(event) => setBulkShippingOverrideReason(event.target.value)}
                       placeholder="Reason for bulk resend override"
                       aria-label="Reason for bulk resend override"
@@ -1926,6 +1966,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                   ) : null}
                 </div>
               ) : null}
+              {bulkShippingLoading ? <p role="status">Refreshing eligible shipping notices...</p> : null}
               {bulkShippingError ? <p className="admin-orders-modal__error">{bulkShippingError}</p> : null}
               {bulkShippingResult ? (
                 <div className="admin-orders-bulk-shipping-result" role="status">
@@ -1948,7 +1989,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                 type="button"
                 className="admin-orders-modal__button admin-orders-modal__button--primary"
                 onClick={() => void (bulkShippingResult ? handleProcessBulkShippingNotices() : handleQueueBulkShippingNotices())}
-                disabled={bulkShippingSaving || (bulkShippingMode === "resend" && bulkShippingOverride && !bulkShippingOverrideReason.trim()) || (bulkShippingResult ? !bulkShippingResult.job?.hasMore : !(bulkShippingPreview.summary?.eligibleOrders > 0))}
+                disabled={bulkShippingLoading || bulkShippingSaving || (bulkShippingResult ? !bulkShippingResult.job?.hasMore : !(bulkShippingPreview.summary?.eligibleOrders > 0) || Boolean(bulkShippingPreview.overrideCooldown) !== bulkShippingOverride || (bulkShippingMode === "resend" && bulkShippingOverride && !bulkShippingOverrideReason.trim()))}
               >
                 {bulkShippingSaving ? "Processing..." : bulkShippingResult?.job?.hasMore ? "Continue Processing" : bulkShippingResult ? "Complete" : "Confirm & Queue Shipping Notices"}
               </button>
