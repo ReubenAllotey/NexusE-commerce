@@ -2527,6 +2527,8 @@ function mapOrderBundle(order, items = []) {
       shippingAddress: order.shipping_address_snapshot,
       subtotal: order.subtotal,
       orderCreditApplied: order.order_credit_applied ?? 0,
+      couponCode: order.coupon_code ?? "",
+      couponDiscount: order.coupon_discount ?? 0,
       shippingTotal: order.shipping_total,
       total: order.total,
       amountDueNow: order.amount_due_now,
@@ -4533,7 +4535,7 @@ async function handleMyShippingCredits(req, res) {
 async function loadAdminOrderPaymentNotice(orderId) {
   const { data: order, error: orderError } = await supabaseAdmin
     .from("orders")
-    .select("id, checkout_group_id, order_number, user_id, customer_name, customer_email, guest_email, shipping_address_snapshot, total, amount_due_now, payment_status, shipping_payment_mode, shipping_payment_status, status")
+    .select("id, coupon_redemption_id, checkout_group_id, order_number, user_id, customer_name, customer_email, guest_email, shipping_address_snapshot, total, amount_due_now, payment_status, shipping_payment_mode, shipping_payment_status, status")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -4549,7 +4551,7 @@ async function loadAdminOrderPaymentNotice(orderId) {
     ? (() => {
         const query = supabaseAdmin
           .from("orders")
-          .select("id, checkout_group_id, order_number, user_id, customer_name, customer_email, guest_email, shipping_address_snapshot, total, amount_due_now, payment_status, shipping_payment_mode, shipping_payment_status, status")
+          .select("id, coupon_redemption_id, checkout_group_id, order_number, user_id, customer_name, customer_email, guest_email, shipping_address_snapshot, total, amount_due_now, payment_status, shipping_payment_mode, shipping_payment_status, status")
           .eq("checkout_group_id", order.checkout_group_id);
         return order.user_id ? query.eq("user_id", order.user_id) : query.is("user_id", null);
       })()
@@ -4620,7 +4622,7 @@ async function handleAdminPaymentSummary(req, res) {
 
   const { data: orders, error: orderError } = await supabaseAdmin
     .from("orders")
-    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status")
+    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id")
     .order("created_at", { ascending: false });
   if (orderError) {
     sendJson(res, 500, { ok: false, message: "Unable to load payment summaries." });
@@ -4660,6 +4662,28 @@ async function handleAdminPaymentSummary(req, res) {
     const current = itemsByOrderId.get(item.order_id) ?? [];
     current.push(item);
     itemsByOrderId.set(item.order_id, current);
+  }
+
+  // One linked checkout can have a single settled Paystack payment covering both orders.
+  // Allocate the real successful total across coupon orders for reporting only, not new payments.
+  const couponGroups = new Map();
+  for (const order of orderRows) if (order.coupon_redemption_id) {
+    const group = couponGroups.get(order.coupon_redemption_id) || [];
+    group.push(order); couponGroups.set(order.coupon_redemption_id,group);
+  }
+  for (const group of couponGroups.values()) {
+    if (group.length<2) continue;
+    const attempts=group.flatMap(order=>paymentsByOrderId.get(order.id)||[]);
+    const successful=attempts.filter(p=>p.payment_purpose==="order" && normalizePaymentStatus(p.status)==="successful");
+    let pool=successful.reduce((sum,p)=>sum+Math.round(getPaymentAmountCedis(p)*100),0);
+    if (pool<group.reduce((sum,o)=>sum+Math.round(Number(o.amount_due_now ?? o.total)*100),0)) continue;
+    group.forEach((order,index)=>{
+      const due=Math.round(Number(order.amount_due_now ?? order.total)*100);
+      const amount=index===group.length-1?pool:Math.min(pool,due); pool-=amount;
+      const own=(paymentsByOrderId.get(order.id)||[]).filter(p=>p.payment_purpose!=="order"||normalizePaymentStatus(p.status)!=="successful");
+      if(amount>0) own.push({...successful[0],order_id:order.id,amount_minor:amount,amount:amount/100});
+      paymentsByOrderId.set(order.id,own);
+    });
   }
 
   const summaries = orderRows.map((order) => buildAdminPaymentSummary(
@@ -5283,6 +5307,15 @@ async function reconcileGuestAccountSetupForOrder(orderId) {
       if (!clean(payment.user_id)) {
         await updatePaymentRow(payment.id, { user_id: linkedUserId });
       }
+    }
+
+    const couponLinkedUser = clean(currentOrder.user_id || currentOrder.customerId || currentOrder.userId);
+    if (orderResult.order.coupon_redemption_id && couponLinkedUser) {
+      const guestEmail = clean(orderResult.order.guest_email || orderResult.order.customer_email).toLowerCase();
+      const {error:linkError} = await supabaseAdmin.from("orders").update({user_id:couponLinkedUser})
+        .eq("coupon_redemption_id",orderResult.order.coupon_redemption_id).eq("guest_email",guestEmail)
+        .eq("payment_status","paid").is("user_id",null);
+      if (linkError) return {ok:false,code:"guest_account_link_pending",retryable:true,message:"The linked checkout orders could not yet be connected to your account."};
     }
 
     const notificationResult = await ensureGuestAccountSetupNotification(currentOrder);
@@ -6908,6 +6941,10 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
   if (orderPaymentsError) throw orderPaymentsError;
 
   const nextOrders = [];
+  const couponGroup = orderRows.some(order=>order.coupon_redemption_id);
+  const groupDueMinor = orderRows.reduce((sum,order)=>sum+Math.round(Number(order.amount_due_now ?? order.total)*100),0);
+  const groupPaidMinor = (orderPayments || []).filter(payment=>payment.payment_purpose==="order" && normalizePaymentStatus(payment.status)==="successful").reduce((sum,payment)=>sum+Math.round(Number(payment.amount)*100),0);
+  const couponGroupPaid = couponGroup && groupPaidMinor>=groupDueMinor;
 
   for (const order of Array.isArray(orderRows) ? orderRows : []) {
     const currentStatus = clean(order.status).toLowerCase();
@@ -6922,7 +6959,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
       return sum + Math.max(Number(payment.amount) || 0, 0);
     }, 0);
     const orderPaymentStatus = normalizedStatus === "paid"
-      && orderAmountDue > verifiedOrderPayments + 0.000001
+      && !couponGroupPaid && orderAmountDue > verifiedOrderPayments + 0.000001
       ? "pending"
       : normalizedStatus;
     const nextOrderStatus = orderPaymentStatus === "paid"
@@ -6965,7 +7002,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
       && order.shipping_payment_status === "outstanding"
       && order.shipping_payment_mode === "pay_later";
 
-    if (normalizedStatus === "paid" && order.shipping_payment_mode === "pay_now") {
+    if (normalizedStatus === "paid" && orderPaymentStatus === "paid" && order.shipping_payment_mode === "pay_now") {
       const readyItems = itemRows.filter((item) => item.shipping_fee_status === "ready");
       for (const item of readyItems) {
         const { error: allocationError } = await supabaseAdmin
@@ -7200,6 +7237,90 @@ function buildPaystackMetadata(body = {}) {
   };
 }
 
+function couponTokenHash(token) {
+  return crypto.createHash("sha256").update(clean(token)).digest("hex");
+}
+function couponCodeHash(id, code) {
+  return crypto.createHmac("sha256", supabaseServiceRoleKey).update(id + ":" + code).digest("hex");
+}
+async function couponRpc(name, params) {
+  const {data,error} = await supabaseAdmin.rpc(name, params);
+  if (error) throw error;
+  return data;
+}
+async function handleCouponRelease(req,res) {
+  const auth = await getAuthenticatedUser(req);
+  if (!auth.ok) return sendJson(res,401,{ok:false,message:"Please sign in."});
+  const profile = await loadProfile(auth.user.id);
+  if (!profile.ok || !isActiveAdminProfile(profile.profile)) return sendJson(res,403,{ok:false,message:"Only active administrators may reconcile coupons."});
+  const body=normalizePayload(await readRequestBody(req));
+  try {
+    if(!paystackSecret) throw new Error("Payment verification is unavailable.");
+    const reservations=await couponRpc("coupon_cancelled_reservations",{p_coupon:clean(body.couponId)});
+    let released=0, unresolved=0;
+    for(const reservation of (reservations || []).slice(0,20)) {
+      let safe=true;
+      for(const payment of reservation.payments) {
+        try {
+          const result=await fetch("https://api.paystack.co/transaction/verify/"+encodeURIComponent(payment.reference),{headers:{Authorization:"Bearer "+paystackSecret,Accept:"application/json"},signal:AbortSignal.timeout(10000)});
+          const data=await result.json();
+          if(!result.ok || data.status!==true || data.data?.status!=="failed" || data.data.reference!==payment.reference || clean(data.data.currency).toUpperCase()!==clean(payment.currency).toUpperCase() || Number(data.data.amount)!==Math.round(Number(payment.amount)*100)) {safe=false;break;}
+        } catch {safe=false;break;}
+      }
+      if(safe && await couponRpc("release_verified_cancelled_coupon",{p_id:reservation.id,p_verified_payments:reservation.payments})) released++;
+      else unresolved++;
+    }
+    return sendJson(res,200,{ok:true,released,unresolved,remaining:Math.max((reservations||[]).length-20,0)});
+  } catch(error) {return sendJson(res,409,{ok:false,message:error.message || "Coupon reconciliation failed."});}
+}
+
+async function handleCouponRequest(req, res, action) {
+  if (!supabaseAdmin) return sendJson(res,503,{ok:false,message:"Coupon service is unavailable."});
+  const body = normalizePayload(await readRequestBody(req));
+  const email = clean(body.email).toLowerCase();
+  try {
+    if (action === "send" || action === "verify") {
+      if (!isValidQueuedEmailAddress(email) || email.length > 254) throw new Error("Enter a valid email address.");
+      if (action === "send") {
+        const id = crypto.randomUUID();
+        const code = String(crypto.randomInt(0,1000000)).padStart(6,"0");
+        // Rate limit by the infrastructure-provided address (never a client body field).
+        const requestKey = couponTokenHash(clean(req.socket?.remoteAddress) || "unknown");
+        const issued = await couponRpc("start_coupon_guest_challenge",{p_id:id,p_email:email,p_request_key:requestKey,p_code_hash:couponCodeHash(id,code)});
+        if (!issued) return sendJson(res,429,{ok:false,message:"Please wait before requesting another verification code."});
+        const sent = await sendTransactionalEmail({to:email,subject:"Nexus coupon verification code",text:"Your Nexus coupon verification code is "+code+". It expires in 10 minutes. Do not share this code."});
+        if (!sent.ok) return sendJson(res,503,{ok:false,message:"We could not send your verification code. Try again shortly."});
+        return sendJson(res,200,{ok:true,challengeId:id});
+      }
+      const id = clean(body.challengeId), code = clean(body.verificationCode);
+      if (!/^[0-9a-f-]{36}$/i.test(id) || !/^\d{6}$/.test(code)) throw new Error("Enter the six-digit verification code.");
+      const token = crypto.randomBytes(32).toString("hex");
+      const verified = await couponRpc("verify_coupon_guest_challenge",{p_id:id,p_email:email,p_code_hash:couponCodeHash(id,code),p_token_hash:couponTokenHash(token)});
+      if (!verified) throw new Error("The verification code is incorrect, expired or has reached its attempt limit.");
+      return sendJson(res,200,{ok:true,token});
+    }
+    let verifiedEmail, tokenHash = null;
+    if (clean(req.headers.authorization)) {
+      const auth = await getAuthenticatedUser(req);
+      if (!auth.ok || !auth.user.email_confirmed_at || !auth.user.email) throw new Error("Verify your account email before using a coupon.");
+      verifiedEmail = clean(auth.user.email).toLowerCase();
+    } else {
+      if (!email || !/^[0-9a-f]{64}$/.test(clean(body.guestCouponToken))) throw new Error("Verify your email before using a coupon.");
+      verifiedEmail = email; tokenHash = couponTokenHash(body.guestCouponToken);
+    }
+    const code = clean(body.code).toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) throw new Error("Enter a valid coupon code.");
+    const rows = Array.isArray(body.cartRows) ? body.cartRows : [];
+    if (!rows.length || rows.length > 100) throw new Error("Your cart is empty or too large.");
+    const checkout = await resolveGuestCheckoutProducts(rows,body.shippingPaymentPreference);
+    const quote = await couponRpc("quote_checkout_coupon",{p_code:code,p_email:verifiedEmail,p_subtotal:Math.round(checkout.subtotal*100),p_guest_token_hash:tokenHash});
+    if (Math.round(checkout.amountDueNow*100)-quote.discountMinor<10) throw new Error("This coupon must leave at least GHS 0.10 payable.");
+    return sendJson(res,200,{ok:true,code:quote.code,subtotalMinor:quote.subtotalMinor,discountMinor:quote.discountMinor});
+  } catch(error) {
+    return sendJson(res,422,{ok:false,message:error?.message || "Unable to validate this coupon."});
+  }
+}
+
 async function handleInitialize(req, res) {
   if (!paystackSecret) {
     sendJson(res, 500, {
@@ -7254,6 +7375,10 @@ async function handleInitialize(req, res) {
     const amount = notice.accounting.outstanding;
     let paymentRow = await findOpenPayment(notice.order.id, amount, "order");
     let providerReference = clean(paymentRow?.provider_reference) || buildPaymentReference(notice.order.order_number);
+
+    if (notice.order.coupon_redemption_id && paymentRow?.authorization_url && paymentRow?.access_code) {
+      return sendJson(res,200,{ok:true,data:{reference:paymentRow.provider_reference,authorization_url:paymentRow.authorization_url,access_code:paymentRow.access_code},payment:paymentRow,order:{id:notice.order.id,orderNumber:notice.order.order_number},amountDueNow:amount});
+    }
 
     if (paymentRow?.authorization_url && paymentRow?.access_code) {
       // A reminder click must start a fresh checkout rather than resume an
@@ -7369,7 +7494,16 @@ async function handleInitialize(req, res) {
       });
       return;
     }
-    const amount = Number(checkout.amountDueNow) || 0;
+    const couponCode = clean(body.couponCode).toUpperCase();
+    let couponQuote = null;
+    if (couponCode) {
+      try {
+        if (!/^[0-9a-f]{64}$/.test(clean(body.guestCouponToken))) throw new Error("Verify your email before using a coupon.");
+        couponQuote = await couponRpc("quote_checkout_coupon", {p_code:couponCode,p_email:guestEmail,p_subtotal:Math.round(checkout.subtotal*100),p_guest_token_hash:couponTokenHash(body.guestCouponToken)});
+        if (couponQuote.subtotalMinor !== body.couponSubtotalMinor || couponQuote.discountMinor !== body.couponDiscountMinor) throw new Error("Your coupon or product prices changed. Apply the coupon again.");
+      } catch(error) { return sendJson(res,422,{ok:false,message:error.message || "Coupon validation failed."}); }
+    }
+    const amount = ((Math.round(checkout.amountDueNow*100))-(couponQuote?.discountMinor || 0))/100;
     const displayedAmount = body.totals?.amountPayableNow ?? body.totals?.totalPrice;
     if (displayedAmount != null && (!Number.isFinite(Number(displayedAmount))
       || Math.round(Number(displayedAmount) * 100) !== Math.round(amount * 100))) {
@@ -7378,7 +7512,7 @@ async function handleInitialize(req, res) {
     }
     const orderType = checkout.availabilityType === "preorder" ? "preorder" : "ready_stock";
 
-    if (amount <= 0) {
+    if (amount <= 0 || (couponQuote && amount < PAYSTACK_MINIMUM_GHS)) {
       sendJson(res, 409, {
         ok: false,
         message: "No payment balance is due for this order.",
@@ -7389,7 +7523,7 @@ async function handleInitialize(req, res) {
     const guestOrderNumber = buildOrderNumber();
     const providerReference = buildPaymentReference(guestOrderNumber);
     const guestOrderDetailsAvailable = await supportsGuestOrderDetails();
-    const checkoutGroupId = checkout.hasReadyStock && checkout.hasPreorder ? crypto.randomUUID() : null;
+    const checkoutGroupId = couponQuote || (checkout.hasReadyStock && checkout.hasPreorder) ? crypto.randomUUID() : null;
     const guestGroups = [
       ...(checkout.hasReadyStock ? [{ type: "ready_stock", items: checkout.items.filter((item) => item.availabilityType === "ready_stock") }] : []),
       ...(checkout.hasPreorder ? [{ type: "preorder", items: checkout.items.filter((item) => item.availabilityType === "preorder") }] : []),
@@ -7403,6 +7537,7 @@ async function handleInitialize(req, res) {
         : shippingTotal > 0 ? "outstanding" : "not_due";
       const amountDueNow = subtotal + (shippingPaymentPreference === "pay_now" ? shippingTotal : 0);
       return {
+        id: crypto.randomUUID(),
         order_number: index === 0 ? guestOrderNumber : buildOrderNumber(),
         user_id: null,
         customer_name: guestName,
@@ -7427,22 +7562,8 @@ async function handleInitialize(req, res) {
       };
     });
 
-    const { data: guestOrderRows, error: guestOrderError } = await supabaseAdmin
-      .from("orders")
-      .insert(guestOrderValues)
-      .select("*");
-
-    if (guestOrderError) {
-      sendJson(res, 500, {
-        ok: false,
-        message: guestOrderError.message || "Unable to create the guest order.",
-      });
-      return;
-    }
-
-    const guestOrderRow = guestOrderRows[0];
     const guestItems = checkout.items.map((item) => ({
-      order_id: guestOrderRows.find((order) => order.order_type === item.availabilityType)?.id ?? guestOrderRow.id,
+      order_id: guestOrderValues.find((order) => order.order_type === item.availabilityType)?.id ?? guestOrderValues[0].id,
       product_id: item.productId,
       product_name: item.productName,
       product_slug: item.productSlug,
@@ -7465,20 +7586,22 @@ async function handleInitialize(req, res) {
       preorder_terms: item.preorderTerms ?? null,
     }));
 
-    const { data: insertedGuestItems, error: guestItemError } = guestItems.length
-      ? await supabaseAdmin
-          .from("order_items")
-          .insert(guestItems)
-          .select("*")
-      : { data: [], error: null };
-
-    if (guestItemError) {
-      sendJson(res, 500, {
-        ok: false,
-        message: guestItemError.message || "Unable to create the guest order items.",
-      });
-      return;
+    let guestOrderRows, insertedGuestItems;
+    if (couponQuote) {
+      try {
+        guestOrderRows = await couponRpc("create_coupon_guest_checkout",{p_orders:guestOrderValues,p_items:guestItems,p_email:guestEmail,p_token_hash:couponTokenHash(body.guestCouponToken),p_code:couponCode,p_subtotal:couponQuote.subtotalMinor,p_discount:couponQuote.discountMinor});
+        insertedGuestItems = guestItems;
+      } catch(error) { return sendJson(res,409,{ok:false,message:error.message || "Unable to reserve your coupon."}); }
+    } else {
+      const orderResult = await supabaseAdmin.from("orders").insert(guestOrderValues).select("*");
+      if (orderResult.error) return sendJson(res,500,{ok:false,message:orderResult.error.message || "Unable to create guest orders."});
+      guestOrderRows = orderResult.data;
+      const itemResult = await supabaseAdmin.from("order_items").insert(guestItems).select("*");
+      if (itemResult.error) return sendJson(res,500,{ok:false,message:itemResult.error.message || "Unable to create guest order items."});
+      insertedGuestItems = itemResult.data;
     }
+    const guestOrderRow = guestOrderRows.find(row=>row.id===guestOrderValues[0].id);
+    if (!guestOrderRow) return sendJson(res,500,{ok:false,message:"Unable to confirm guest checkout."});
 
     const guestPaymentRow = await createPendingPaymentRecord({
       orderId: guestOrderRow.id,
@@ -7510,9 +7633,10 @@ async function handleInitialize(req, res) {
         totals: {
           subtotal: checkout.subtotal,
           shippingTotal: checkout.shippingTotal,
-          totalPrice: checkout.amountDueNow,
-          knownCommercialTotal: checkout.total,
-          amountPayableNow: checkout.amountDueNow,
+          totalPrice: amount,
+          knownCommercialTotal: checkout.total-(couponQuote?.discountMinor || 0)/100,
+          amountPayableNow: amount,
+          couponDiscount: (couponQuote?.discountMinor || 0)/100,
           shippingDueLater: shippingPaymentPreference === "pay_later" ? checkout.shippingTotal : 0,
         },
         shippingPaymentPreference,
@@ -7579,7 +7703,7 @@ async function handleInitialize(req, res) {
         accessToken: guestAccessToken,
         authorizationUrl: checkoutData.authorization_url ?? "",
         accessCode: checkoutData.access_code ?? "",
-        amountDueNow: checkout.amountDueNow,
+        amountDueNow: amount,
         shippingPaymentMode: checkout.shippingPaymentMode,
       },
       order: mapOrderBundle(
@@ -9059,6 +9183,8 @@ function mapReceiptResponse(paymentRow, orderResult) {
     paymentStatus: "Successful",
     paymentTone: "completed",
     amountPaid: getPaymentAmountCedis(paymentRow),
+    couponCode: order.couponCode || "",
+    couponDiscount: order.couponDiscount || 0,
     currency: clean(paymentRow.currency) || "GHS",
     orderStatus: order.status,
     items: order.items ?? [],
@@ -9092,6 +9218,7 @@ async function handleReceiptPdf(req, res, reference) {
     profileResult,
     isAdmin,
     guestShippingAccess,
+    guestCheckoutAccess,
   } = context;
 
   let receiptOrders = [orderResult];
@@ -9099,7 +9226,7 @@ async function handleReceiptPdf(req, res, reference) {
   if (checkoutGroupId && !guestShippingAccess && getReceiptPaymentPurpose(paymentRow) !== "shipping") {
     const { data: linkedOrders, error: linkedOrderError } = await supabaseAdmin
       .from("orders")
-      .select("id, user_id")
+      .select("id, user_id, guest_email, customer_email")
       .eq("checkout_group_id", checkoutGroupId)
       .order("created_at", { ascending: true });
     if (linkedOrderError) {
@@ -9107,7 +9234,7 @@ async function handleReceiptPdf(req, res, reference) {
       return;
     }
     const linkedBundles = await Promise.all((Array.isArray(linkedOrders) ? linkedOrders : [])
-      .filter((order) => order.id !== orderResult.order.id && clean(order.user_id) === clean(authResult.user.id))
+      .filter((order) => order.id !== orderResult.order.id && (isAdmin || (authResult.user?.id && clean(order.user_id) === clean(authResult.user.id)) || (guestCheckoutAccess && clean(order.guest_email || order.customer_email).toLowerCase() === clean(orderResult.order.guest_email || orderResult.order.customer_email).toLowerCase())))
       .map((order) => loadOrderBundle(order.id)));
     receiptOrders = [orderResult, ...linkedBundles.filter((bundle) => bundle.ok && bundle.order)];
   }
@@ -9115,6 +9242,8 @@ async function handleReceiptPdf(req, res, reference) {
   const receiptOrder = {
     ...orderResult.order,
     subtotal: receiptOrders.reduce((sum, bundle) => sum + (Number(bundle.order.subtotal) || 0), 0),
+    coupon_discount: receiptOrders.reduce((sum,bundle)=>sum+(Number(bundle.order.coupon_discount)||0),0),
+    coupon_code: receiptOrders.map(bundle=>bundle.order.coupon_code).find(Boolean),
     order_credit_applied: receiptOrders.reduce((sum,bundle)=>sum+(Number(bundle.order.order_credit_applied)||0),0),
     amount_due_now: receiptOrders.reduce((sum,bundle)=>sum+(Number(bundle.order.amount_due_now ?? bundle.order.total)||0),0),
     shipping_total: receiptOrders.reduce((sum, bundle) => sum + (Number(bundle.order.shipping_total) || 0), 0),
@@ -9137,9 +9266,9 @@ async function handleReceiptPdf(req, res, reference) {
         paymentRow.id,
       ));
     } else {
-      const orderTotals = await getSuccessfulReceiptPaymentTotals(paymentRow.order_id, "order", paymentRow.id);
-      previousOrderPayments = orderTotals.previousPaid;
-      totalOrderPayments = orderTotals.totalPaid;
+      const orderTotals = await Promise.all(receiptOrders.map(bundle=>getSuccessfulReceiptPaymentTotals(bundle.order.id,"order",paymentRow.id)));
+      previousOrderPayments = orderTotals.reduce((sum,t)=>sum+t.previousPaid,0);
+      totalOrderPayments = orderTotals.reduce((sum,t)=>sum+t.totalPaid,0);
       const shippingTotals = await getSuccessfulShippingReceiptTotals(paymentRow.order_id, paymentRow.id);
       previousShippingPaid = shippingTotals.previousShippingPaid;
       totalShippingPaid = shippingTotals.totalShippingPaid;
@@ -9179,6 +9308,8 @@ async function handleReceiptPdf(req, res, reference) {
       shippingAddress: receipt.shippingAddress,
       subtotal: receipt.subtotal,
       orderCreditApplied: receiptOrder.order_credit_applied,
+      couponCode: receiptOrder.coupon_code,
+      couponDiscount: receiptOrder.coupon_discount,
       orderAmountDue,
       orderChargeLabel,
       previousOrderPayments,
@@ -10043,6 +10174,15 @@ export function createHttpServer() {
 
   if (pathname === "/api/paystack/initialize" && req.method === "POST") {
     await handleInitialize(req, res);
+    return;
+  }
+
+  if (pathname === "/api/admin/coupons/release-cancelled" && req.method === "POST") {
+    await handleCouponRelease(req,res);
+    return;
+  }
+  if (req.method === "POST" && ["/api/coupons/send-code","/api/coupons/verify-code","/api/coupons/quote"].includes(pathname)) {
+    await handleCouponRequest(req,res,pathname.endsWith("send-code")?"send":pathname.endsWith("verify-code")?"verify":"quote");
     return;
   }
 

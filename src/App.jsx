@@ -82,6 +82,7 @@ import { disablePushNotifications } from "./shared/pushSubscription";
 
 const AdminDashboard = lazy(() => import("./pages/Admin/dashboard/adminDashboard"));
 const ManualDocuments = lazy(() => import("./pages/Admin/ManualDocuments"));
+const Coupons = lazy(() => import("./pages/Admin/Coupons"));
 const AdminOrdersPage = lazy(() => import("./pages/Admin/AdminOrdersPage"));
 const BatchSummaryPage = lazy(() => import("./pages/Admin/batchSummary/batchSummary"));
 const BatchManagementPage = lazy(() => import("./pages/Admin/batchManagement/batchManagement"));
@@ -580,6 +581,7 @@ function AppShell({
             )}
           />
           <Route path="/admin/manual-documents" element={adminGuard(<ManualDocuments />)} />
+          <Route path="/admin/coupons" element={adminGuard(<Coupons />)} />
           <Route
             path="/admin/batch-summary"
             element={adminGuard(<BatchSummaryPage orders={orders} />)}

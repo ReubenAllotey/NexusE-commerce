@@ -179,6 +179,8 @@ function mapOrderBundleToLegacyViewModel(bundle = {}, fallbackItems = []) {
     shippingAddressId: clean(readField(order, "shippingAddressId", "shipping_address_id")),
     shippingAddress: normalizeShippingAddressSnapshot(shippingAddressSnapshot),
     subtotal: normalizeNumber(readField(order, "subtotal", "subtotal"), 0),
+    couponCode: clean(readField(order, "couponCode", "coupon_code")),
+    couponDiscount: normalizeNumber(readField(order, "couponDiscount", "coupon_discount"), 0),
     orderCreditApplied: normalizeNumber(readField(order, "orderCreditApplied", "order_credit_applied"), 0),
     shippingTotal: normalizeNumber(readField(order, "shippingTotal", "shipping_total"), 0),
     total: normalizeNumber(readField(order, "total", "total"), 0),
@@ -387,6 +389,7 @@ export async function createOrderFromCart({
   shippingAddressId = "",
   batchNumber = "",
   shippingPaymentPreference = "pay_now",
+  coupon = null,
 } = {}) {
   const userResult = await getCurrentAuthUser();
 
@@ -408,6 +411,7 @@ export async function createOrderFromCart({
     shipping_address_id: clean(shippingAddressId),
     batch_number: clean(batchNumber),
     shippingPaymentPreference: shippingPaymentPreference === "pay_later" ? "pay_later" : "pay_now",
+    ...(coupon ? {coupon_code:coupon.code,coupon_subtotal_minor:coupon.subtotalMinor,coupon_discount_minor:coupon.discountMinor} : {}),
   };
 
   const { data, error } = await supabase.rpc("create_order_from_cart", { payload });

@@ -9,6 +9,7 @@ export const adminNavItems = [
   { to: "/admin/customers", label: "Customers" },
   { to: "/admin/notifications", label: "Notifications" },
   { to: "/admin/flashy-sales", label: "Flashy Sales" },
+  { to: "/admin/coupons", label: "Coupons" },
   { to: "/admin/support-inbox", label: "Support Inbox" },
   { to: "/admin/announcements", label: "Announcements" },
   { to: "/admin/banners", label: "Banners" },

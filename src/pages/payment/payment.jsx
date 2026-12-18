@@ -15,6 +15,7 @@ import {
 } from "../../shared/shippingCheckout";
 import { shippingMinor } from "../../shared/shippingPaymentSelection";
 import { getShippingAccounting } from "../../shared/shippingPayment";
+import { compactGuestCheckoutRows } from "../../shared/guestCheckoutPayload";
 import { getPaymentAmountCedis } from "../../shared/paymentAmount";
 import {
   clearCheckoutDraft,
@@ -305,6 +306,7 @@ function PaymentSummary({ shippingAddress, cartRows, totals }) {
           <strong>{totals.shippingTotal > 0 ? formatGhanaCedis(totals.shippingTotal) : totals.hasPendingShipping ? "Calculated later" : "Free"}</strong>
         </div>
 
+        {totals.couponDiscount > 0 && <div className="payment-summary__row"><span>Coupon ({totals.couponCode})</span><strong>−{formatGhanaCedis(totals.couponDiscount)}</strong></div>}
         {totals.estimatedCredit > 0 && <div className="payment-summary__row"><span>Estimated order credit</span><strong>−{formatGhanaCedis(totals.estimatedCredit)}</strong></div>}
         <div className="payment-summary__total">
           <span>Total Order Value</span>
@@ -538,6 +540,55 @@ function PaymentCheckout({
   }, [authUser?.id,isShippingBalancePayment,isOrderBalancePayment]);
   const [couponCode, setCouponCode] = useState("");
   const [couponMessage, setCouponMessage] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [guestCouponVerification, setGuestCouponVerification] = useState(null);
+  const [verificationCode, setVerificationCode] = useState("");
+  const couponEmail = customerEmail.trim().toLowerCase();
+  const couponIdentity = authUser?.id || couponEmail;
+  const couponCartKey = JSON.stringify(compactGuestCheckoutRows(checkoutCartRows));
+  const validCoupon = appliedCoupon?.identity === couponIdentity && appliedCoupon?.cartKey === couponCartKey
+    && appliedCoupon?.subtotalMinor === shippingMinor(checkoutTotals.subtotal) ? appliedCoupon : null;
+  const couponDiscount = (validCoupon?.discountMinor || 0)/100;
+  const guestCouponToken = guestCouponVerification?.email === couponEmail ? guestCouponVerification.token : "";
+  async function couponRequest(action,payload) {
+    const token = authUser?.id ? (await supabase.auth.getSession()).data?.session?.access_token : "";
+    if (authUser?.id && !token) throw new Error("Please sign in again.");
+    const response = await fetch("/api/coupons/"+action,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(payload)});
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.message || "Unable to validate coupon.");
+    return data;
+  }
+  async function applyCoupon() {
+    if (couponBusy) return;
+    setCouponBusy(true); setCouponMessage(""); setAppliedCoupon(null);
+    try {
+      if (!couponCode.trim()) throw new Error("Enter a coupon code.");
+      if (!authUser?.id && !guestCouponToken) {
+        if (!isReasonableEmail(couponEmail)) throw new Error("Enter your email address above first.");
+        const result = await couponRequest("send-code",{email:couponEmail});
+        setGuestCouponVerification({email:couponEmail,challengeId:result.challengeId});
+        setCouponMessage("A six-digit verification code was sent to your email.");
+        return;
+      }
+      const result = await couponRequest("quote",{code:couponCode,email:couponEmail,guestCouponToken,cartRows:compactGuestCheckoutRows(checkoutCartRows),shippingPaymentPreference});
+      setAppliedCoupon({...result,identity:couponIdentity,cartKey:couponCartKey}); setCouponMessage("Coupon applied to products only.");
+    } catch(error) { setCouponMessage(error.message); }
+    finally { setCouponBusy(false); }
+  }
+  async function verifyCouponEmail() {
+    if (couponBusy) return;
+    setCouponBusy(true); setCouponMessage("");
+    try {
+      const verified = await couponRequest("verify-code",{email:couponEmail,challengeId:guestCouponVerification?.challengeId,verificationCode});
+      setGuestCouponVerification({email:couponEmail,token:verified.token}); setVerificationCode("");
+      const result = await couponRequest("quote",{code:couponCode,email:couponEmail,guestCouponToken:verified.token,cartRows:compactGuestCheckoutRows(checkoutCartRows),shippingPaymentPreference});
+      setAppliedCoupon({...result,identity:couponIdentity,cartKey:couponCartKey}); setCouponMessage("Email verified. Coupon applied to products only.");
+    } catch(error) { setCouponMessage(error.message); }
+    finally { setCouponBusy(false); }
+  }
+  function removeCoupon() { setCouponCode(""); setAppliedCoupon(null); setCouponMessage(""); }
+
   const [agreeToTerms, setAgreeToTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -568,7 +619,10 @@ function PaymentCheckout({
   }
   const creditCapacity = [...creditGroups.values()].reduce((sum,group)=>sum+Math.min(group.subtotal,Math.max(0,group.subtotal+(shippingPaymentPreference==="pay_now"?group.shipping:0)-10)),0);
   const estimatedCredit = Math.min(creditCapacity, availableCreditMinor)/100;
-  const totals = estimatedCredit>0 ? {...checkoutTotals,estimatedCredit,knownCommercialTotal:Math.max(0,checkoutTotals.knownCommercialTotal-estimatedCredit),amountPayableNow:Math.max(0,checkoutTotals.amountPayableNow-estimatedCredit),totalPrice:Math.max(0,checkoutTotals.totalPrice-estimatedCredit)} : checkoutTotals;
+  const totals = {...checkoutTotals,estimatedCredit,couponDiscount,couponCode:validCoupon?.code,
+    knownCommercialTotal:Math.max(0,checkoutTotals.knownCommercialTotal-estimatedCredit-couponDiscount),
+    amountPayableNow:Math.max(0,checkoutTotals.amountPayableNow-estimatedCredit-couponDiscount),
+    totalPrice:Math.max(0,checkoutTotals.totalPrice-estimatedCredit-couponDiscount)};
   const summaryTotal = isShippingBalancePayment
     ? displayedShippingBalance
     : isOrderBalancePayment
@@ -681,6 +735,13 @@ function PaymentCheckout({
   async function handleSubmit(event) {
     event.preventDefault();
 
+    if (couponBusy) return;
+    if (!isShippingBalancePayment && !isOrderBalancePayment && couponCode.trim() && !validCoupon) {
+      setCouponMessage("Apply or remove the coupon before paying.");
+      setError("Apply or remove the coupon before paying.");
+      return;
+    }
+    if (validCoupon && summaryTotal < 0.10) {setError("The coupon and credit must leave at least GHS 0.10 payable. Remove the coupon or choose another.");return;}
     const nextFieldErrors = {};
     if (!isShippingBalancePayment && !isOrderBalancePayment && !shippingAddress?.region) nextFieldErrors.shippingAddress = "Please select a delivery region.";
     if (!isShippingBalancePayment && !isOrderBalancePayment && !shippingAddress?.city && !shippingAddress?.deliveryLocation) {
@@ -773,6 +834,7 @@ function PaymentCheckout({
             callbackUrl: getCallbackUrl(paymentIntent),
             guestCheckout: true,
             guestCheckoutEmail: checkoutCustomerEmail,
+            ...(validCoupon?{couponCode:validCoupon.code,couponSubtotalMinor:validCoupon.subtotalMinor,couponDiscountMinor:validCoupon.discountMinor,guestCouponToken}:{}),
             guestCheckoutName: checkoutCustomerName,
             guestCheckoutOwnerKey: checkoutOwnerKey,
             batchNumber: checkoutBatchNumber,
@@ -906,6 +968,7 @@ function PaymentCheckout({
           shippingAddressId: resolvedShippingAddressId,
           batchNumber: checkoutBatchNumber,
           shippingPaymentPreference,
+          coupon: validCoupon,
         });
 
         if (!createResult.ok || !createResult.order) {
@@ -1261,7 +1324,7 @@ function PaymentCheckout({
               <PaymentSummary shippingAddress={shippingAddress} cartRows={cartRows} totals={totals} />
             )}
 
-            {!isShippingBalancePayment && <>
+            {!isShippingBalancePayment && !isOrderBalancePayment && <>
             <section className="checkout-info-card checkout-phase-card checkout-coupon-card">
               <div className="checkout-phase-card__header">
                 <span className="checkout-phase-card__icon" aria-hidden="true">%</span>
@@ -1272,20 +1335,30 @@ function PaymentCheckout({
                   type="text"
                   value={couponCode}
                   onChange={(event) => {
-                    setCouponCode(event.target.value);
+                    setCouponCode(event.target.value.toUpperCase());
+                    setAppliedCoupon(null);
                     setCouponMessage("");
                   }}
+                  maxLength={32}
+                  disabled={couponBusy || Boolean(validCoupon)}
                   placeholder="Enter coupon code"
                   aria-label="Coupon code"
                 />
                 <button
                   type="button"
-                  onClick={() => setCouponMessage("Coupon codes are not available yet.")}
+                  disabled={couponBusy}
+                  onClick={validCoupon ? removeCoupon : applyCoupon}
                 >
-                  Apply
+                  {couponBusy ? "Please wait…" : validCoupon ? "Remove" : "Apply"}
                 </button>
               </div>
-              {couponMessage ? <p className="checkout-phase-card__message">{couponMessage}</p> : null}
+              {!authUser?.id && guestCouponVerification?.email === couponEmail && guestCouponVerification.challengeId && !guestCouponToken && <div className="checkout-coupon-card__form">
+                <input aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" value={verificationCode} onChange={e=>setVerificationCode(e.target.value.replace(/[^0-9]/g,""))}/>
+                <button type="button" disabled={couponBusy || verificationCode.length!==6} onClick={verifyCouponEmail}>Verify</button>
+              </div>}
+              {!authUser?.id && guestCouponToken && !validCoupon && <button type="button" onClick={()=>{setGuestCouponVerification(null);setVerificationCode("");setCouponMessage("Apply the coupon again to request a new verification code.");}}>Verify email again</button>}
+              {couponMessage ? <p className="checkout-phase-card__message" role="status">{couponMessage}</p> : null}
+              {appliedCoupon && !validCoupon && <p role="alert">Your cart or email changed. Apply the coupon again.</p>}
             </section>
 
             <section className="checkout-info-card checkout-phase-card checkout-delivery-card">

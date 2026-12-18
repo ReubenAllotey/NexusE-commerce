@@ -1519,7 +1519,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
               </div>
 
               <section className="admin-orders-view-modal__total">
-                <div><span>Items subtotal</span><strong>{formatMoney(activeViewOrder.subtotal ?? 0)}</strong></div>{activeViewOrder.orderCreditApplied > 0 && <div><span>Credit deducted from order</span><strong>−{formatMoney(activeViewOrder.orderCreditApplied)}</strong></div>}
+                <div><span>Items subtotal</span><strong>{formatMoney(activeViewOrder.subtotal ?? 0)}</strong></div>{activeViewOrder.couponDiscount > 0 && <div><span>Coupon ({activeViewOrder.couponCode})</span><strong>−{formatMoney(activeViewOrder.couponDiscount)}</strong></div>}{activeViewOrder.orderCreditApplied > 0 && <div><span>Credit deducted from order</span><strong>−{formatMoney(activeViewOrder.orderCreditApplied)}</strong></div>}
                 <div><span>Shipping</span><strong>{formatMoney(activeViewOrder.shippingTotal ?? 0)}</strong></div>
                 <div className="admin-orders-view-modal__grand-total"><span>Total</span><strong>{formatMoney(activeViewOrder.total ?? 0)}</strong></div>
               </section>

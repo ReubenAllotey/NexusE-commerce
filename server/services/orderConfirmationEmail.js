@@ -114,7 +114,8 @@ export function buildOrderConfirmationEmail(context, customerName, options = {})
   const shippingTotal = orders.reduce((sum, entry) => sum + (Number(entry.shipping_total) || 0), 0);
   const shippingPaidNow = orders.some((entry) => clean(entry.shipping_payment_mode).toLowerCase() === "pay_now");
   const credit = orders.reduce((sum,entry)=>sum+(Number(entry.order_credit_applied)||0),0);
-  const discount = firstNumber(orders, ["discount_total", "discount", "discount_amount"]);
+  const couponDiscount = orders.reduce((sum,entry)=>sum+(Number(entry.coupon_discount)||0),0);
+  const discount = couponDiscount || firstNumber(orders, ["discount_total", "discount", "discount_amount"]);
   const fees = firstNumber(orders, ["fee_total", "fees", "service_fee", "processing_fee", "tax"]);
   const amountPaid = Number(payment.amount) || Number(payment.amount_minor) / 100 || 0;
   const itemLines = items.map((item) => {
