@@ -4622,7 +4622,7 @@ async function handleAdminPaymentSummary(req, res) {
 
   const { data: orders, error: orderError } = await supabaseAdmin
     .from("orders")
-    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id")
+    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id, order_credit_applied")
     .order("created_at", { ascending: false });
   if (orderError) {
     sendJson(res, 500, { ok: false, message: "Unable to load payment summaries." });
@@ -4665,14 +4665,15 @@ async function handleAdminPaymentSummary(req, res) {
   }
 
   // One linked checkout can have a single settled Paystack payment covering both orders.
-  // Allocate the real successful total across coupon orders for reporting only, not new payments.
-  const couponGroups = new Map();
-  for (const order of orderRows) if (order.coupon_redemption_id) {
-    const group = couponGroups.get(order.coupon_redemption_id) || [];
-    group.push(order); couponGroups.set(order.coupon_redemption_id,group);
+  // Include every sibling when a coupon or checkout credit reduced the amount paid.
+  // This allocation is for reporting only, not new payment records.
+  const discountGroups = new Map();
+  for (const order of orderRows) if (order.checkout_group_id) {
+    const group = discountGroups.get(order.checkout_group_id) || [];
+    group.push(order); discountGroups.set(order.checkout_group_id,group);
   }
-  for (const group of couponGroups.values()) {
-    if (group.length<2) continue;
+  for (const group of discountGroups.values()) {
+    if (group.length<2 || !group.some(order=>order.coupon_redemption_id || Number(order.order_credit_applied)>0)) continue;
     const attempts=group.flatMap(order=>paymentsByOrderId.get(order.id)||[]);
     const successful=attempts.filter(p=>p.payment_purpose==="order" && normalizePaymentStatus(p.status)==="successful");
     let pool=successful.reduce((sum,p)=>sum+Math.round(getPaymentAmountCedis(p)*100),0);
@@ -6941,10 +6942,10 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
   if (orderPaymentsError) throw orderPaymentsError;
 
   const nextOrders = [];
-  const couponGroup = orderRows.some(order=>order.coupon_redemption_id);
+  const discountedGroup = orderRows.some(order=>order.coupon_redemption_id || Number(order.order_credit_applied)>0);
   const groupDueMinor = orderRows.reduce((sum,order)=>sum+Math.round(Number(order.amount_due_now ?? order.total)*100),0);
   const groupPaidMinor = (orderPayments || []).filter(payment=>payment.payment_purpose==="order" && normalizePaymentStatus(payment.status)==="successful").reduce((sum,payment)=>sum+Math.round(Number(payment.amount)*100),0);
-  const couponGroupPaid = couponGroup && groupPaidMinor>=groupDueMinor;
+  const discountedGroupPaid = discountedGroup && groupPaidMinor>=groupDueMinor;
 
   for (const order of Array.isArray(orderRows) ? orderRows : []) {
     const currentStatus = clean(order.status).toLowerCase();
@@ -6959,7 +6960,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
       return sum + Math.max(Number(payment.amount) || 0, 0);
     }, 0);
     const orderPaymentStatus = normalizedStatus === "paid"
-      && !couponGroupPaid && orderAmountDue > verifiedOrderPayments + 0.000001
+      && !discountedGroupPaid && orderAmountDue > verifiedOrderPayments + 0.000001
       ? "pending"
       : normalizedStatus;
     const nextOrderStatus = orderPaymentStatus === "paid"

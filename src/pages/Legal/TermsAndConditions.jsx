@@ -42,7 +42,7 @@ const sections = [
     title: "Shipping, Adjustments and Credits",
     content: [
       "Shipping arrangements may involve international sourcing, batch shipping and delivery or collection coordination. A shipping fee can be confirmed or adjusted when the applicable shipping information becomes available. The application records the adjustment and communicates any resulting balance.",
-      "When a verified shipping payment exceeds the current shipping obligation, the excess is represented as shipping credit. Shipping credit is automatically applied to a later eligible shipping obligation, carries forward when unused, and cannot be used for product purchases or withdrawn as cash under the current implementation.",
+      "When a verified shipping payment exceeds the current shipping obligation, the excess is represented as shipping credit. Shipping credit is automatically applied to the amount payable at the next eligible checkout, including shipping when selected for immediate payment. Unused credit carries forward and cannot be withdrawn as cash.",
       "Payment links are scoped to the relevant order and shipping purpose, expire according to the payment-link rules shown by the application, and are revalidated before payment. Customers should not share them.",
     ],
   },

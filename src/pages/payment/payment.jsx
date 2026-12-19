@@ -14,6 +14,7 @@ import {
   SHIPPING_PAYMENT_MODES,
 } from "../../shared/shippingCheckout";
 import { shippingMinor } from "../../shared/shippingPaymentSelection";
+import { estimateCheckoutCreditMinor } from "../../shared/checkoutCredit";
 import { getShippingAccounting } from "../../shared/shippingPayment";
 import { compactGuestCheckoutRows, normalizeGuestCheckoutPhone } from "../../shared/guestCheckoutPayload";
 import { getPaymentAmountCedis } from "../../shared/paymentAmount";
@@ -307,7 +308,7 @@ function PaymentSummary({ shippingAddress, cartRows, totals }) {
         </div>
 
         {totals.couponDiscount > 0 && <div className="payment-summary__row"><span>Coupon ({totals.couponCode})</span><strong>−{formatGhanaCedis(totals.couponDiscount)}</strong></div>}
-        {totals.estimatedCredit > 0 && <div className="payment-summary__row"><span>Estimated order credit</span><strong>−{formatGhanaCedis(totals.estimatedCredit)}</strong></div>}
+        {totals.estimatedCredit > 0 && <div className="payment-summary__row"><span>Estimated checkout credit</span><strong>−{formatGhanaCedis(totals.estimatedCredit)}</strong></div>}
         <div className="payment-summary__total">
           <span>Total Order Value</span>
           <strong>{formatGhanaCedis(totals.knownCommercialTotal ?? totals.totalPrice)}</strong>
@@ -321,7 +322,7 @@ function PaymentSummary({ shippingAddress, cartRows, totals }) {
         {(totals.shippingDueLater ?? 0) > 0 ? <div className="payment-summary__row"><span>Shipping Due Later</span><strong>{formatGhanaCedis(totals.shippingDueLater)}</strong></div> : null}
       </div>
 
-      <p className="payment-summary__note">Shipping is calculated per item. Pending fees will be updated later.{totals.estimatedCredit > 0 ? " Credit is confirmed when the order is created." : ""}</p>
+      <p className="payment-summary__note">Shipping is calculated per item. Pending fees will be updated later.{totals.estimatedCredit > 0 ? " Credit reduces the amount due now and is confirmed when the order is created." : ""}</p>
     </section>
   );
 }
@@ -617,8 +618,7 @@ function PaymentCheckout({
     group.shipping += shippingMinor(row.lineShipping);
     creditGroups.set(kind,group);
   }
-  const creditCapacity = [...creditGroups.values()].reduce((sum,group)=>sum+Math.min(group.subtotal,Math.max(0,group.subtotal+(shippingPaymentPreference==="pay_now"?group.shipping:0)-10)),0);
-  const estimatedCredit = Math.min(creditCapacity, availableCreditMinor)/100;
+  const estimatedCredit = estimateCheckoutCreditMinor([...creditGroups.values()], shippingPaymentPreference, validCoupon?.discountMinor, availableCreditMinor)/100;
   const totals = {...checkoutTotals,estimatedCredit,couponDiscount,couponCode:validCoupon?.code,
     knownCommercialTotal:Math.max(0,checkoutTotals.knownCommercialTotal-estimatedCredit-couponDiscount),
     amountPayableNow:Math.max(0,checkoutTotals.amountPayableNow-estimatedCredit-couponDiscount),
