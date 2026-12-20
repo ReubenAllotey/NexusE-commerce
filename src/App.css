@@ -14114,54 +14114,42 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   box-shadow: 0 0 0 4px rgba(23, 55, 122, 0.12);
 }
 
-.admin-orders-filter-group {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.admin-orders-filter-set {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-}
-
-.admin-orders-filter-set--menu {
+.admin-orders-filter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem;
+  gap: 0.85rem;
 }
 
-.admin-orders-filter-set--menu .admin-orders-filter {
+.admin-orders-filter-group {
+  display: grid;
+  gap: 0.35rem;
   min-width: 0;
-  padding: 0.4rem 0.5rem;
-  overflow-wrap: anywhere;
 }
 
-.admin-orders-filter {
-  min-height: 2.45rem;
-  padding: 0 0.95rem;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 0.85rem;
+.admin-orders-filter-group > span {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+
+.admin-orders-filter-group select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 0.75rem;
   background: #f8fbff;
-  color: #17377a;
-  font-weight: 700;
+  color: #13244c;
+  font: inherit;
+  font-size: 0.9rem;
   cursor: pointer;
-  transition:
-    transform 0.15s ease,
-    box-shadow 0.15s ease,
-    background 0.15s ease;
 }
 
-.admin-orders-filter:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 18px rgba(15, 23, 42, 0.08);
-}
-
-.admin-orders-filter.is-active {
-  border-color: transparent;
-  background: #17377a;
-  color: #ffffff;
-  box-shadow: 0 12px 22px rgba(23, 55, 122, 0.18);
+.admin-orders-filter-group select:focus-visible,
+.admin-orders-filter-menu button:focus-visible,
+.admin-orders-filter-menu__trigger:focus-visible {
+  outline: 2px solid #3573db;
+  outline-offset: 2px;
 }
 
 .admin-orders-filter-menu__trigger {
@@ -14216,6 +14204,7 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   top: calc(100% + 0.55rem);
   right: 0;
   z-index: 20;
+  box-sizing: border-box;
   width: min(25rem, 92vw);
   max-height: 75vh;
   max-height: 75dvh;
@@ -14230,19 +14219,77 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   box-shadow: 0 24px 42px rgba(15, 23, 42, 0.14);
 }
 
-.admin-orders-filter-menu__reset {
-  min-height: 2.4rem;
-  border: 0;
-  border-radius: 0.8rem;
-  background: rgba(23, 55, 122, 0.08);
-  color: #17377a;
+.admin-orders-filter-menu__heading {
+  font-size: 1rem;
+  color: #13244c;
+}
+
+.admin-orders-filter-menu__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.admin-orders-filter-menu__reset,
+.admin-orders-filter-menu__apply {
+  min-height: 2.65rem;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.75rem;
+  font: inherit;
+  font-size: 0.86rem;
   font-weight: 800;
   cursor: pointer;
-  text-align: left;
+}
+
+.admin-orders-filter-menu__reset {
+  border: 1px solid rgba(23, 55, 122, 0.18);
+  background: #f8fbff;
+  color: #17377a;
 }
 
 .admin-orders-filter-menu__reset:hover {
-  background: rgba(23, 55, 122, 0.12);
+  background: rgba(23, 55, 122, 0.10);
+}
+
+.admin-orders-filter-menu__apply {
+  border: 1px solid #17377a;
+  background: #17377a;
+  color: #ffffff;
+}
+
+.admin-orders-filter-menu__apply:hover {
+  background: #122b62;
+}
+
+body[data-theme="dark"] .admin-orders-filter-menu,
+body[data-theme="dark"] .admin-orders-filter-menu__trigger {
+  border-color: #2b3648;
+  background: #111827;
+  color: #f8fafc;
+}
+
+body[data-theme="dark"] .admin-orders-filter-menu__heading,
+body[data-theme="dark"] .admin-orders-filter-group > span,
+body[data-theme="dark"] .admin-orders-filter-menu__trigger span {
+  color: #d0d9e8;
+}
+
+body[data-theme="dark"] .admin-orders-filter-group select,
+body[data-theme="dark"] .admin-orders-filter-menu__reset {
+  color-scheme: dark;
+  border-color: #394966;
+  background: #182235;
+  color: #f8fafc;
+}
+
+@media (max-width: 400px) {
+  .admin-orders-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
 }
 
 .admin-orders-table-wrap {

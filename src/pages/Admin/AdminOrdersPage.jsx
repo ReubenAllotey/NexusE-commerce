@@ -3,7 +3,16 @@ import { Navigate } from "react-router-dom";
 import electronicsImage from "../../assets/images/electronic-set.png";
 import { loadAdminSession } from "./Auth/adminAuthStorage";
 import { formatMoney, formatShortDate } from "./adminHelpers";
-import { PAYMENT_FILTERS, getOrderPaymentStatus, matchesOrderPaymentFilter } from "./orderPaymentFilters";
+import { getOrderPaymentStatus } from "./orderPaymentFilters";
+import {
+  DEFAULT_ORDER_FILTERS,
+  ORDER_FILTER_FIELDS,
+  countActiveOrderFilters,
+  filterAdminOrders,
+  getOrderStatusValue,
+  getOrderTypeValue,
+  getShipmentType,
+} from "./orderFilters";
 import { getOrderStatusLabel } from "../Profile/ordersStorage";
 import { supabase } from "../../lib/supabaseClient";
 import { getShippingAccounting, getShippingPaymentLabel } from "../../shared/shippingPayment";
@@ -11,27 +20,6 @@ import {
   getShipmentProgressPercent,
   useShipmentBatches,
 } from "../../shared/shipmentStorage";
-
-const STATUS_FILTERS = [
-  { key: "all", label: "All orders" },
-  { key: "pending", label: "Pending" },
-  { key: "processing", label: "Processing" },
-  { key: "delivered", label: "Delivered" },
-  { key: "cancelled", label: "Cancelled" },
-];
-
-const ORDER_TYPE_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "preorder", label: "Pre-orders" },
-  { key: "ready_stock", label: "Ready Stock" },
-];
-
-const SHIPMENT_FILTERS = [
-  { key: "all", label: "All shipment" },
-  { key: "air", label: "Air" },
-  { key: "sea", label: "Sea" },
-  { key: "both", label: "Both" },
-];
 
 const ORDER_STATUS_OPTIONS = [
   { value: "preorder_received", label: "Pre-order Received" },
@@ -106,62 +94,6 @@ function getOrderItemCount(order) {
     : 0;
 }
 
-function getOrderSearchBlob(order) {
-  const items = Array.isArray(order?.items) ? order.items : [];
-
-  return [
-    order?.id,
-    order?.orderNumber,
-    order?.batchNumber,
-    order?.customerName,
-    order?.customerEmail,
-    order?.total,
-    order?.status,
-    order?.paymentStatus,
-    order?.orderType,
-    order?.order_type,
-    order?.shipmentType,
-    ...items.flatMap((item) => [item.name, item.slug, item.brand]),
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-}
-
-function getOrderStatusValue(order) {
-  const status = normalizeText(order?.status);
-
-  if (status === "cancelled" || status === "canceled") {
-    return "cancelled";
-  }
-
-  if (status === "delivered" || status === "completed") {
-    return "delivered";
-  }
-
-  if (status === "pending") {
-    return "pending";
-  }
-
-  if (status === "pending_payment") {
-    return "pending";
-  }
-
-  if (
-    status === "preorder_received" ||
-    status === "processing" ||
-    status === "shipped" ||
-    status === "in_transit" ||
-    status === "arrived_in_ghana" ||
-    status === "shipping_fee_pending" ||
-    status === "ready_for_delivery"
-  ) {
-    return status;
-  }
-
-  return "processing";
-}
-
 function getOrderSummaryStatus(order) {
   return getOrderStatusValue(order);
 }
@@ -187,26 +119,8 @@ function getProductPaymentSummary(order) {
   };
 }
 
-function getOrderTypeValue(order) {
-  return normalizeText(order?.orderType ?? order?.order_type) === "preorder" ? "preorder" : "ready_stock";
-}
-
 function getOrderTypeLabel(order) {
   return getOrderTypeValue(order) === "preorder" ? "Pre-Order" : "Ready Stock";
-}
-
-function getShipmentType(order) {
-  const value = normalizeText(order?.shipmentType);
-
-  if (value === "sea" || value === "sea freight") {
-    return "sea";
-  }
-
-  if (value === "both") {
-    return "both";
-  }
-
-  return "air";
 }
 
 function formatShipmentLabel(value) {
@@ -314,10 +228,11 @@ function ChevronDownIcon() {
 
 function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null, onUpdateOrderStatus = () => {} }) {
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [orderTypeFilter, setOrderTypeFilter] = useState("all");
-  const [shipmentFilter, setShipmentFilter] = useState("all");
-  const [paymentFilter, setPaymentFilter] = useState("all");
+  const [appliedFilters, setAppliedFilters] = useState(DEFAULT_ORDER_FILTERS);
+  const [draftFilters, setDraftFilters] = useState(DEFAULT_ORDER_FILTERS);
+  const filterMenuRef = useRef(null);
+  const filterTriggerRef = useRef(null);
+  const activeFilterCount = countActiveOrderFilters(appliedFilters);
   const [openOrderId, setOpenOrderId] = useState(null);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [statusModalOrderId, setStatusModalOrderId] = useState(null);
@@ -519,39 +434,50 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
     };
   }, [orders]);
 
-  const filteredOrders = useMemo(() => {
-    const search = normalizeText(query);
+  const filteredOrders = useMemo(
+    () => filterAdminOrders(orders, query, appliedFilters),
+    [orders, query, appliedFilters],
+  );
 
-    return [...orders]
-      .sort((left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0))
-        .filter((order) => {
-          const orderStatus = getOrderSummaryStatus(order);
-          const orderType = getOrderTypeValue(order);
-          const shipmentType = getShipmentType(order);
+  const toggleFilterMenu = () => {
+    if (!isFilterMenuOpen) setDraftFilters(appliedFilters);
+    setIsFilterMenuOpen(!isFilterMenuOpen);
+  };
 
-          if (statusFilter !== "all" && orderStatus !== statusFilter) {
-            return false;
-          }
+  const applyOrderFilters = (event) => {
+    event.preventDefault();
+    setAppliedFilters(draftFilters);
+    setIsFilterMenuOpen(false);
+    filterTriggerRef.current?.focus();
+  };
 
-          if (orderTypeFilter !== "all" && orderType !== orderTypeFilter) {
-            return false;
-          }
+  const resetOrderFilters = () => {
+    setDraftFilters(DEFAULT_ORDER_FILTERS);
+    setAppliedFilters(DEFAULT_ORDER_FILTERS);
+    setIsFilterMenuOpen(false);
+    filterTriggerRef.current?.focus();
+  };
 
-          if (shipmentFilter !== "all" && shipmentType !== shipmentFilter) {
-            return false;
-          }
+  useEffect(() => {
+    if (!isFilterMenuOpen) return undefined;
 
-          if (!matchesOrderPaymentFilter(order, paymentFilter)) {
-            return false;
-          }
+    const closeOnOutsideClick = (event) => {
+      if (!filterMenuRef.current?.contains(event.target)) setIsFilterMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setIsFilterMenuOpen(false);
+        filterTriggerRef.current?.focus();
+      }
+    };
 
-        if (!search) {
-          return true;
-        }
-
-        return getOrderSearchBlob(order).includes(search);
-      });
-   }, [orders, query, statusFilter, orderTypeFilter, shipmentFilter, paymentFilter]);
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isFilterMenuOpen]);
 
   const openStatusModal = (order) => {
     setStatusModalOrderId(order.id);
@@ -1165,122 +1091,61 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
               </label>
             </div>
 
-            <div className="admin-orders-toolbar__filters">
+            <div className="admin-orders-toolbar__filters" ref={filterMenuRef}>
               <button
+                ref={filterTriggerRef}
                 type="button"
                 className="admin-orders-filter-menu__trigger"
-                onClick={() => setIsFilterMenuOpen((current) => !current)}
+                onClick={toggleFilterMenu}
                 aria-expanded={isFilterMenuOpen}
+                aria-controls={isFilterMenuOpen ? "admin-order-filter-panel" : undefined}
               >
                 <div className="admin-orders-filter-menu__trigger-copy">
-                  <span>Sorted by</span>
-                  <strong>Newest first</strong>
-                  {paymentFilter !== "all" ? (
-                    <span>Payment: {PAYMENT_FILTERS.find((filter) => filter.key === paymentFilter)?.label}</span>
-                  ) : null}
+                  <strong>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</strong>
+                  <span>Newest first</span>
                 </div>
                 <ChevronDownIcon />
               </button>
 
               {isFilterMenuOpen ? (
-                <div className="admin-orders-filter-menu" role="menu" aria-label="Order filters">
-                  <div className="admin-orders-filter-group">
-                    <span>Order status</span>
-                    <div className="admin-orders-filter-set admin-orders-filter-set--menu">
-                      {STATUS_FILTERS.map((filter) => (
-                        <button
-                          key={filter.key}
-                          type="button"
-                          className={`admin-orders-filter${
-                            statusFilter === filter.key ? " is-active" : ""
-                          }`}
-                          onClick={() => {
-                            setStatusFilter(filter.key);
-                            setIsFilterMenuOpen(false);
+                <form
+                  id="admin-order-filter-panel"
+                  className="admin-orders-filter-menu"
+                  aria-label="Filter orders"
+                  onSubmit={applyOrderFilters}
+                >
+                  <strong className="admin-orders-filter-menu__heading">Filter orders</strong>
+                  <div className="admin-orders-filter-grid">
+                    {ORDER_FILTER_FIELDS.map(({ key, label, options }) => (
+                      <label key={key} className="admin-orders-filter-group">
+                        <span>{label}</span>
+                        <select
+                          value={draftFilters[key]}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDraftFilters((current) => ({ ...current, [key]: value }));
                           }}
                         >
-                          {filter.label}
-                        </button>
-                      ))}
-                    </div>
+                          {options.map((option) => (
+                            <option key={option.key} value={option.key}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
                   </div>
-
-                  <div className="admin-orders-filter-group">
-                    <span>Order type</span>
-                    <div className="admin-orders-filter-set admin-orders-filter-set--menu">
-                      {ORDER_TYPE_FILTERS.map((filter) => (
-                        <button
-                          key={filter.key}
-                          type="button"
-                          className={`admin-orders-filter${
-                            orderTypeFilter === filter.key ? " is-active" : ""
-                          }`}
-                          onClick={() => {
-                            setOrderTypeFilter(filter.key);
-                            setIsFilterMenuOpen(false);
-                          }}
-                        >
-                          {filter.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="admin-orders-filter-menu__actions">
+                    <button
+                      type="button"
+                      className="admin-orders-filter-menu__reset"
+                      onClick={resetOrderFilters}
+                    >
+                      Reset filters
+                    </button>
+                    <button type="submit" className="admin-orders-filter-menu__apply">
+                      Apply filters
+                    </button>
                   </div>
-
-                  <div className="admin-orders-filter-group">
-                    <span>Payment</span>
-                    <div className="admin-orders-filter-set admin-orders-filter-set--menu">
-                      {PAYMENT_FILTERS.map((filter) => (
-                        <button
-                          key={filter.key}
-                          type="button"
-                          className={`admin-orders-filter${paymentFilter === filter.key ? " is-active" : ""}`}
-                          aria-pressed={paymentFilter === filter.key}
-                          onClick={() => {
-                            setPaymentFilter(filter.key);
-                            setIsFilterMenuOpen(false);
-                          }}
-                        >
-                          {filter.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="admin-orders-filter-group">
-                    <span>Shipment</span>
-                    <div className="admin-orders-filter-set admin-orders-filter-set--menu">
-                      {SHIPMENT_FILTERS.map((filter) => (
-                        <button
-                          key={filter.key}
-                          type="button"
-                          className={`admin-orders-filter${
-                            shipmentFilter === filter.key ? " is-active" : ""
-                          }`}
-                          onClick={() => {
-                            setShipmentFilter(filter.key);
-                            setIsFilterMenuOpen(false);
-                          }}
-                        >
-                          {filter.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="admin-orders-filter-menu__reset"
-                    onClick={() => {
-                      setStatusFilter("all");
-                      setOrderTypeFilter("all");
-                      setShipmentFilter("all");
-                      setPaymentFilter("all");
-                      setIsFilterMenuOpen(false);
-                    }}
-                  >
-                    Reset filters
-                  </button>
-                </div>
+                </form>
               ) : null}
             </div>
           </div>
