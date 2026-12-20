@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import electronicsImage from "../../assets/images/electronic-set.png";
 import { loadAdminSession } from "./Auth/adminAuthStorage";
 import { formatMoney, formatShortDate } from "./adminHelpers";
+import { PAYMENT_FILTERS, getOrderPaymentStatus, matchesOrderPaymentFilter } from "./orderPaymentFilters";
 import { getOrderStatusLabel } from "../Profile/ordersStorage";
 import { supabase } from "../../lib/supabaseClient";
 import { getShippingAccounting, getShippingPaymentLabel } from "../../shared/shippingPayment";
@@ -166,9 +167,9 @@ function getOrderSummaryStatus(order) {
 }
 
 function getPaymentStatusLabel(order) {
-  const status = normalizeText(order?.paymentSummary?.productPaymentStatus || order?.paymentStatus);
-  if (status === "paid" || status === "successful") return "Paid";
-  if (status === "partial" || status === "partially_paid") return "Partially Paid";
+  const status = getOrderPaymentStatus(order);
+  if (status === "paid") return "Paid";
+  if (status === "partial") return "Partially Paid";
   if (status === "failed") return "Failed";
   return "Pending";
 }
@@ -316,6 +317,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
   const [statusFilter, setStatusFilter] = useState("all");
   const [orderTypeFilter, setOrderTypeFilter] = useState("all");
   const [shipmentFilter, setShipmentFilter] = useState("all");
+  const [paymentFilter, setPaymentFilter] = useState("all");
   const [openOrderId, setOpenOrderId] = useState(null);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [statusModalOrderId, setStatusModalOrderId] = useState(null);
@@ -539,13 +541,17 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
             return false;
           }
 
+          if (!matchesOrderPaymentFilter(order, paymentFilter)) {
+            return false;
+          }
+
         if (!search) {
           return true;
         }
 
         return getOrderSearchBlob(order).includes(search);
       });
-   }, [orders, query, statusFilter, orderTypeFilter, shipmentFilter]);
+   }, [orders, query, statusFilter, orderTypeFilter, shipmentFilter, paymentFilter]);
 
   const openStatusModal = (order) => {
     setStatusModalOrderId(order.id);
@@ -1169,6 +1175,9 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                 <div className="admin-orders-filter-menu__trigger-copy">
                   <span>Sorted by</span>
                   <strong>Newest first</strong>
+                  {paymentFilter !== "all" ? (
+                    <span>Payment: {PAYMENT_FILTERS.find((filter) => filter.key === paymentFilter)?.label}</span>
+                  ) : null}
                 </div>
                 <ChevronDownIcon />
               </button>
@@ -1218,6 +1227,26 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                   </div>
 
                   <div className="admin-orders-filter-group">
+                    <span>Payment</span>
+                    <div className="admin-orders-filter-set admin-orders-filter-set--menu">
+                      {PAYMENT_FILTERS.map((filter) => (
+                        <button
+                          key={filter.key}
+                          type="button"
+                          className={`admin-orders-filter${paymentFilter === filter.key ? " is-active" : ""}`}
+                          aria-pressed={paymentFilter === filter.key}
+                          onClick={() => {
+                            setPaymentFilter(filter.key);
+                            setIsFilterMenuOpen(false);
+                          }}
+                        >
+                          {filter.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="admin-orders-filter-group">
                     <span>Shipment</span>
                     <div className="admin-orders-filter-set admin-orders-filter-set--menu">
                       {SHIPMENT_FILTERS.map((filter) => (
@@ -1245,6 +1274,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                       setStatusFilter("all");
                       setOrderTypeFilter("all");
                       setShipmentFilter("all");
+                      setPaymentFilter("all");
                       setIsFilterMenuOpen(false);
                     }}
                   >
@@ -1392,7 +1422,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
               <div className="admin-orders-empty">
                 <h2>No orders match your filters</h2>
                 <p>
-                  Try a different search term, order status, or shipment type to
+                  Try a different search term or change your filters to
                   find the records you need.
                 </p>
               </div>

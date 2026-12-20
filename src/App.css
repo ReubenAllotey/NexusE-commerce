@@ -14127,7 +14127,14 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
 
 .admin-orders-filter-set--menu {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.55rem;
+}
+
+.admin-orders-filter-set--menu .admin-orders-filter {
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  overflow-wrap: anywhere;
 }
 
 .admin-orders-filter {
@@ -14210,6 +14217,10 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   right: 0;
   z-index: 20;
   width: min(25rem, 92vw);
+  max-height: 75vh;
+  max-height: 75dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 0.9rem;
   padding: 0.95rem;
