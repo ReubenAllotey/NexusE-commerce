@@ -17689,11 +17689,9 @@ body[data-theme="dark"] .home-page .site-footer {
 .auth-page .auth-verification {
   z-index: 13000 !important;
   box-sizing: border-box;
-  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom));
 }
 
 .auth-page .auth-verification__actions .auth-form__button {
-  flex: 0 0 100% !important;
   width: 100% !important;
   height: 44px !important;
   min-height: 44px !important;
@@ -17714,11 +17712,6 @@ body[data-theme="dark"] .home-page .site-footer {
     gap: 0.5rem;
   }
 
-  .auth-page .auth-verification__actions .auth-form__button {
-    flex: 0 0 44px !important;
-    height: 44px;
-    min-height: 44px;
-  }
 }
 
 @media (max-width: 380px) {
@@ -27900,8 +27893,10 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   inset: 0;
   z-index: 80;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  padding: 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 .auth-page .auth-verification__backdrop {
@@ -27914,8 +27909,10 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 .auth-page .auth-verification__panel {
   position: relative;
   z-index: 1;
-  width: min(100%, 34rem);
-  padding: 1.35rem 1.35rem 1.2rem;
+  width: min(100%, 30rem);
+  min-width: 0;
+  max-height: 100%;
+  padding: 1.35rem;
   border-radius: 1.4rem;
   background: #ffffff;
   box-shadow: 0 30px 60px rgba(15, 23, 42, 0.26);
@@ -27942,6 +27939,7 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   margin: 0.75rem 0 0;
   color: #475569;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .auth-page .auth-verification__lead strong {
@@ -27962,6 +27960,9 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 
 .auth-page .auth-verification__code input {
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0;
   aspect-ratio: 1;
   min-height: 3rem;
   border: 1px solid #dbe4f3;
@@ -27986,20 +27987,20 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 }
 
 .auth-page .auth-verification__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.35rem 0.5rem;
 }
 
 .auth-page .auth-verification__actions .auth-form__button {
-  flex: 1 1 12rem;
+  grid-column: 1 / -1;
   margin-top: 0;
 }
 
 .auth-page .auth-verification__resend {
-  min-height: 3.25rem;
-  padding: 0.85rem 1rem;
-  flex: 1 1 11rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.35rem;
   border: 1px solid #dbe4f3;
   border-radius: 1rem;
   background: #ffffff;
@@ -28015,13 +28016,21 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 }
 
 .auth-page .auth-verification__back-link {
-  flex: 1 1 100%;
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
   color: #0240cd;
   font-size: 0.9rem;
   font-weight: 800;
   text-align: center;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+.auth-page .auth-verification__form .auth-card__notice {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  font-size: 0.86rem;
 }
 
 @media (max-width: 960px) {
@@ -28094,7 +28103,20 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   }
 
   .auth-page .auth-verification__panel {
-    padding: 1.1rem 1rem 1rem;
+    width: min(100%, 26rem);
+    padding: 1rem;
+    border-radius: 1.15rem;
+  }
+
+  .auth-page .auth-verification__lead {
+    margin-top: 0.55rem;
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
+
+  .auth-page .auth-verification__form {
+    gap: 0.65rem;
+    margin-top: 0.85rem;
   }
 
   .auth-page .auth-verification__code {
@@ -28103,14 +28125,12 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
 
   .auth-page .auth-verification__code input {
     min-height: 2.5rem;
-    font-size: 0.96rem;
-    border-radius: 0.78rem;
+    font-size: 1rem;
+    border-radius: 0.6rem;
   }
 
   .auth-page .auth-verification__actions {
-    flex-direction: column;
-    gap: 0.42rem;
-    align-items: stretch;
+    gap: 0.2rem 0.5rem;
   }
 
   .auth-page .auth-verification__actions .auth-form__button,
@@ -28126,10 +28146,8 @@ body[data-theme="dark"] .nexus-mobile-nav__item:focus-visible {
   }
 
   .auth-page .auth-verification__resend {
-    min-height: 1.95rem;
-    padding: 0.2rem 0.5rem;
-    width: fit-content;
-    align-self: center;
+    min-height: 2.75rem;
+    padding: 0.2rem 0.3rem;
     border-color: transparent;
     background: transparent;
     text-decoration: underline;

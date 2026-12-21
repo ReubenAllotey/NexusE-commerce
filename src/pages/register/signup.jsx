@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 import { saveSessionUser } from "./authStorage";
+import { EXISTING_ACCOUNT_MESSAGE, isExistingSignupAccount, signupErrorMessage } from "./signupResult";
 import {
   consumeOAuthReturnContext,
   getOAuthError,
@@ -85,6 +86,7 @@ function Signup() {
     confirmPassword: "",
   });
   const [error, setError] = useState("");
+  const [existingAccount, setExistingAccount] = useState(false);
   const [notice, setNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -200,6 +202,11 @@ function Signup() {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+
+    if (name === "email" && existingAccount) {
+      setExistingAccount(false);
+      setError("");
+    }
 
     setFormData((current) => ({
       ...current,
@@ -323,13 +330,12 @@ function Signup() {
 
       setResendCountdown(VERIFICATION_RESEND_SECONDS);
       setVerificationMessage(
-        "We sent a fresh verification code to your email.",
+        "A new code was requested. Check your inbox and spam folder.",
       );
       resetVerificationCode();
     } catch (resendErr) {
       setVerificationError(
-        resendErr.message ||
-          "Unable to resend the verification code right now.",
+        signupErrorMessage(resendErr, "Unable to resend the verification code right now."),
       );
     } finally {
       setIsResending(false);
@@ -406,6 +412,7 @@ function Signup() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+    setExistingAccount(false);
     setNotice("");
 
     const cleanName = formData.name.trim();
@@ -431,14 +438,27 @@ function Signup() {
         email: cleanEmail,
         password: cleanPassword,
         options: {
+          emailRedirectTo: `${window.location.origin}/register/signup`,
           data: {
             full_name: cleanName,
           },
         },
       });
 
+      if (isExistingSignupAccount(data, signUpError)) {
+        window.sessionStorage.removeItem(PENDING_VERIFICATION_EMAIL_KEY);
+        setPendingVerificationEmail("");
+        setExistingAccount(true);
+        setError(EXISTING_ACCOUNT_MESSAGE);
+        return;
+      }
+
       if (signUpError) {
         throw signUpError;
+      }
+
+      if (!data?.user && !data?.session) {
+        throw new Error("Unable to start account verification. Please try again.");
       }
 
       if (!data?.session) {
@@ -453,7 +473,7 @@ function Signup() {
         );
         setResendCountdown(VERIFICATION_RESEND_SECONDS);
         setNotice(
-          "We sent a verification code to your email. Enter it below to activate your account.",
+          "Check your email for the verification code to activate your account.",
         );
         return;
       }
@@ -478,7 +498,7 @@ function Signup() {
       window.sessionStorage.removeItem(PENDING_VERIFICATION_EMAIL_KEY);
       completeSignupRedirect();
     } catch (authError) {
-      setError(authError.message || "Unable to create your account right now.");
+      setError(signupErrorMessage(authError, "Unable to create your account right now."));
     } finally {
       setIsSubmitting(false);
     }
@@ -605,7 +625,13 @@ function Signup() {
               </div>
             </label>
 
-            {error || oauthCallbackError ? <p className="auth-form__error">{error || oauthCallbackError}</p> : null}
+            {error || oauthCallbackError ? <p className="auth-form__error" role="alert">{error || oauthCallbackError}</p> : null}
+            {existingAccount ? (
+              <div className="auth-form__row">
+                <Link to="/register/login" state={location.state}>Log in</Link>
+                <Link to="/register/forgot-password">Reset password</Link>
+              </div>
+            ) : null}
 
             <button
               type="submit"
@@ -649,9 +675,8 @@ function Signup() {
                   Verify Your Email
                 </h3>
                 <p className="auth-verification__lead">
-                  We've sent a verification code to your email address. Enter
-                  the code below to verify your account. We sent it to{" "}
-                  <strong>{pendingVerificationEmail}</strong>.
+                  Enter the verification code for{" "}
+                  <strong>{pendingVerificationEmail}</strong>. Check your spam folder if you don't see it.
                 </p>
 
                 <form
@@ -691,18 +716,16 @@ function Signup() {
                   <div className="auth-verification__meta">
                     <span>
                       {resendCountdown > 0
-                        ? `Code expires soon. Resend available in ${Math.floor(resendCountdown / 60)}:${String(
-                            resendCountdown % 60,
-                          ).padStart(2, "0")}.`
+                        ? "Didn't receive a code? You can request another shortly."
                         : "If the code expires, request a new one."}
                     </span>
                   </div>
 
                   {verificationError ? (
-                    <p className="auth-form__error">{verificationError}</p>
+                    <p className="auth-form__error" role="alert">{verificationError}</p>
                   ) : null}
                   {verificationMessage ? (
-                    <div className="auth-card__notice">
+                    <div className="auth-card__notice" role="status">
                       {verificationMessage}
                     </div>
                   ) : null}
@@ -737,6 +760,8 @@ function Signup() {
                     <Link
                       className="auth-verification__back-link"
                       to="/register/login"
+                      state={location.state}
+                      onClick={() => window.sessionStorage.removeItem(PENDING_VERIFICATION_EMAIL_KEY)}
                     >
                       Back to Login
                     </Link>
