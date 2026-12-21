@@ -1,8 +1,8 @@
 import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { shippingItemBalance, shippingMinor, validateShippingPaymentAmount } from "../../shared/shippingPaymentSelection";
 import ProfileSectionShell from "./ProfileSectionShell";
-import ShipmentTrack from "../../shared/ShipmentTrack";
+import "./shipments.css";
 import { useCustomerShipmentTracks } from "../../shared/shipmentStorage";
 
 function formatDate(value) {
@@ -42,6 +42,22 @@ function ShipmentItem({ item }) {
   );
 }
 
+function CustomerShipmentTimeline({ steps = [] }) {
+  return (
+    <ol className="customer-shipment-timeline" aria-label="Shipment progress">
+      {steps.map((step, index) => (
+        <li key={step.key} className={`customer-shipment-step is-${step.state}`} aria-current={step.state === "active" ? "step" : undefined}>
+          <span className="customer-shipment-step__node" aria-hidden="true">{step.state === "done" ? "✓" : index + 1}</span>
+          <div className="customer-shipment-step__copy">
+            <strong>{step.label}</strong>
+            <small>{step.state === "done" ? "Completed" : step.state === "active" ? "Current stage" : "Upcoming"}</small>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function ShipmentCard({ track }) {
   const orderNumbers = [...new Set(track.orders.map((order) => order.orderNumber).filter(Boolean))];
   return (
@@ -51,7 +67,7 @@ function ShipmentCard({ track }) {
         <span>{track.currentStatusLabel}</span>
       </div>
       <div className="shipment-card__bar"><span style={{ width: `${track.progressPercent}%` }} /></div>
-      <ShipmentTrack stepStates={track.stepStates} compact />
+      <CustomerShipmentTimeline steps={track.stepStates} />
       <div className="shipment-card__meta">
         <div><span>Headline</span><strong>{track.headline || track.stepLabel}</strong></div>
         <div><span>Departure</span><strong>{formatDate(track.estimatedDeparture)}</strong></div>
@@ -67,7 +83,57 @@ function ShipmentCard({ track }) {
   );
 }
 
-const shippingMoney = (minor) => `GH₵${(minor/100).toFixed(2)}`;
+const shippingMoney = (minor) => `GH₵${(minor / 100).toFixed(2)}`;
+const supportPhone = String(import.meta.env.VITE_WHATSAPP_NUMBER || "").trim();
+const whatsappSupportUrl = /^\d{10,15}$/.test(supportPhone)
+  ? `https://wa.me/${supportPhone}?text=${encodeURIComponent("Hello Nexus Import Hub, I need assistance with my shipment.")}`
+  : "";
+
+function ShippingPaymentProduct({ item }) {
+  return <div className="shipment-payment-product">
+    {item.image && <img src={item.image} alt="" />}
+    <div><strong>{item.name}</strong>{item.variant?.label && <small>{item.variant.label}</small>}</div>
+  </div>;
+}
+
+function ShippingPaymentStatus({ status }) {
+  return <span className={`shipment-payment-status is-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span>;
+}
+
+function ShippingPaymentHistory({ rows, onPay }) {
+  const action = (row) => row.eligible
+    ? <button type="button" className="orders-card__button orders-card__button--primary" aria-haspopup="dialog" aria-label={`Pay shipping for ${row.item.name}, order ${row.order.orderNumber}`} onClick={() => onPay(row.item.id)}>Pay</button>
+    : null;
+  return (
+    <section className="shipment-panel shipment-history-panel">
+      <div className="shipment-panel__header"><div><h2>Shipping payment history</h2><p>Shipping fees and balances for your order items.</p></div></div>
+      {!rows.length ? <p>No shipping payment records yet.</p> : <>
+        <div className="shipment-payment-history">
+          <table>
+            <thead><tr><th scope="col">Order reference</th><th scope="col">Product</th><th scope="col">Shipping fee</th><th scope="col">Paid</th><th scope="col">Outstanding</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.item.id || `${row.order.id}-${row.item.key}`}>
+              <td>{row.order.orderNumber}</td><td><ShippingPaymentProduct item={row.item} /></td>
+              <td>{shippingMoney(row.price)}</td><td>{shippingMoney(row.paid)}</td><td>{shippingMoney(row.balance)}</td>
+              <td><ShippingPaymentStatus status={row.status} /></td><td>{action(row) || "—"}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+        <ul className="shipment-payment-cards">
+          {rows.map(row => <li key={row.item.id || `${row.order.id}-${row.item.key}`} className="shipment-payment-card">
+            <div className="shipment-payment-card__heading"><ShippingPaymentProduct item={row.item} /><ShippingPaymentStatus status={row.status} /></div>
+            <div className="shipment-payment-card__reference"><span>Order reference</span><strong>{row.order.orderNumber}</strong></div>
+            <dl className="shipment-payment-card__amounts">
+              <div><dt>Shipping fee</dt><dd>{shippingMoney(row.price)}</dd></div>
+              <div><dt>Paid</dt><dd>{shippingMoney(row.paid)}</dd></div>
+              <div><dt>Outstanding</dt><dd>{shippingMoney(row.balance)}</dd></div>
+            </dl>
+            {action(row)}
+          </li>)}
+        </ul>
+      </>}
+    </section>
+  );
+}
 
 function ShippingPayments({ orders, section }) {
   const navigate = useNavigate();
@@ -111,6 +177,8 @@ function ShippingPayments({ orders, section }) {
       <button type="button" className="orders-card__button orders-card__button--primary" aria-haspopup="dialog" onClick={() => openPayment()}>
         Pay Shipping Fee
       </button>
+      <Link to="/profile/support" className="shipment-support-link">Need help?</Link>
+      {whatsappSupportUrl && <a href={whatsappSupportUrl} target="_blank" rel="noopener noreferrer" className="shipment-support-link">WhatsApp support</a>}
     </div>
     <dialog ref={dialogRef} className="shipment-payment-dialog" aria-labelledby="shipping-payment-title" aria-describedby="shipping-payment-description">
       <div className="shipment-payment-dialog__header">
@@ -146,10 +214,7 @@ function ShippingPayments({ orders, section }) {
       </form>
     </dialog>
     {section}
-    <section className="shipment-panel">
-      <div className="shipment-panel__header"><div><h2>Shipping payment history</h2><p>Shipping fees and balances for your order items.</p></div></div>
-      {!rows.length ? <p>No shipping payment records yet.</p> : <div className="shipment-payment-history"><table><thead><tr><th>Order reference</th><th>Product</th><th>Shipping fee</th><th>Paid</th><th>Outstanding</th><th>Status</th><th>Action</th></tr></thead><tbody>{rows.map(r=><tr key={r.item.id || `${r.order.id}-${r.item.key}`}><td>{r.order.orderNumber}</td><td><div className="shipment-payment-product">{r.item.image && <img src={r.item.image} alt=""/>}<div><strong>{r.item.name}</strong>{r.item.variant?.label && <small>{r.item.variant.label}</small>}</div></div></td><td>{shippingMoney(r.price)}</td><td>{shippingMoney(r.paid)}</td><td>{shippingMoney(r.balance)}</td><td>{r.status}</td><td>{r.eligible ? <button type="button" className="orders-card__button orders-card__button--primary" aria-haspopup="dialog" onClick={() => openPayment(r.item.id)}>Pay</button> : "—"}</td></tr>)}</tbody></table></div>}
-    </section>
+    <ShippingPaymentHistory rows={rows} onPay={openPayment} />
   </>;
 }
 

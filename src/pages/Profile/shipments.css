@@ -1,0 +1,186 @@
+/* Customer-only shipment layout: size children from available panel width,
+   never from the intrinsic width of tracking steps or the history table. */
+.profile-page .profile-section:has(> .shipments-stack) {
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
+}
+
+.profile-page .shipments-stack,
+.profile-page .shipments-stack .shipment-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.profile-page .shipments-stack :is(.shipment-panel, .shipment-card, .shipment-stat, .shipment-card__details, .shipment-card__header > div, .orders-panel__header > div, .shipment-card__meta > div, .shipment-payment-trigger, .shipment-payment-history, .shipment-panel__header > div, .orders-items, .orders-item) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.profile-page .shipments-stack .shipment-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .65rem;
+}
+.profile-page .shipments-stack .shipment-stat { padding: .85rem; }
+.profile-page .shipments-stack .shipment-stat small { color: #64748b; }
+.profile-page .shipments-stack .shipment-card__header { flex-wrap: wrap; gap: .6rem; }
+.profile-page .shipments-stack .shipment-card__header > span {
+  max-width: 100%;
+  letter-spacing: .02em;
+  line-height: 1.4;
+}
+.profile-page .shipments-stack .shipment-card__meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.profile-page .shipments-stack .shipment-card__meta span { letter-spacing: .04em; }
+.profile-page .shipments-stack .shipment-card__details { margin-top: 1rem; }
+.profile-page .shipments-stack .orders-panel__header { flex-wrap: wrap; align-items: flex-start; gap: .5rem; }
+.profile-page .shipments-stack .orders-panel__header h3 { margin: .25rem 0 0; font-size: 1rem; }
+.profile-page .shipments-stack .orders-panel__header > span { max-width: 100%; overflow-wrap: anywhere; font-size: .75rem; }
+.profile-page .shipments-stack .orders-item { grid-template-columns: 3rem minmax(0, 1fr) auto; gap: .6rem; padding: .65rem; }
+.profile-page .shipments-stack .orders-item__media { width: 3rem; height: 3rem; }
+.profile-page .shipments-stack .orders-item__price { text-align: right; }
+.profile-page .shipments-stack .orders-item__details { overflow-wrap: anywhere; }
+
+.customer-shipment-timeline {
+  --step-line: #dce4ef;
+  --step-muted: #64748b;
+  display: flex;
+  gap: .6rem;
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0;
+  min-width: 0;
+}
+.customer-shipment-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: .45rem;
+  text-align: center;
+  color: var(--step-muted);
+}
+.customer-shipment-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  top: 14px;
+  left: calc(50% + 15px);
+  width: calc(100% + .6rem - 30px);
+  background: var(--step-line);
+}
+.customer-shipment-step.is-done::after { background: #16a34a; }
+.customer-shipment-step__node {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--step-line);
+  color: var(--step-muted);
+  font-weight: 800;
+  font-size: .82rem;
+  position: relative;
+  z-index: 1;
+}
+.customer-shipment-step.is-done .customer-shipment-step__node { background: #15803d; color: #fff; }
+.customer-shipment-step.is-active .customer-shipment-step__node { background: #2563eb; color: #fff; box-shadow: 0 0 0 3px #2563eb25; }
+.customer-shipment-step__copy { min-width: 0; overflow-wrap: anywhere; }
+.customer-shipment-step__copy strong { display: block; font-size: .82rem; line-height: 1.35; }
+.customer-shipment-step__copy small { display: block; margin-top: .15rem; font-size: .72rem; line-height: 1.35; }
+.customer-shipment-step.is-done .customer-shipment-step__copy strong { color: #15803d; }
+.customer-shipment-step.is-active .customer-shipment-step__copy strong { color: #1d4ed8; }
+
+.profile-page .shipments-stack .shipment-payment-trigger { gap: .6rem; align-items: center; flex-wrap: wrap; }
+.profile-page .shipments-stack .shipment-payment-trigger > button { max-width: 100%; min-width: 0; min-height: 44px; white-space: normal; }
+.shipment-support-link { display: none; }
+.profile-page .shipments-stack .shipment-payment-form { grid-template-columns: minmax(0, 1fr); }
+.profile-page .shipments-stack .shipment-payment-form select { max-width: 100%; }
+.profile-page .shipments-stack .shipment-payment-history { overflow-x: auto; overscroll-behavior-inline: contain; }
+.profile-page .shipments-stack .shipment-payment-history table { min-width: 680px; font-size: .85rem; }
+.profile-page .shipments-stack .shipment-payment-history th { font-size: .76rem; }
+.profile-page .shipments-stack .shipment-payment-history td:first-child { max-width: 11rem; overflow-wrap: anywhere; }
+.profile-page .shipments-stack .shipment-payment-product { min-width: 0; }
+.shipment-payment-product > div { min-width: 0; overflow-wrap: anywhere; }
+.shipment-payment-product img { flex: 0 0 44px; }
+.shipment-payment-product small { color: #64748b; font-size: .78rem; }
+.shipment-history-panel .shipment-panel__header p { margin: .35rem 0 0; font-size: .88rem; line-height: 1.5; color: #64748b; }
+.shipment-payment-status {
+  display: inline-block;
+  max-width: 100%;
+  padding: .3rem .55rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: .73rem;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.shipment-payment-status.is-paid, .shipment-payment-status.is-free { background: #dcfce7; color: #166534; }
+.shipment-payment-status.is-unpaid { background: #fee2e2; color: #991b1b; }
+.shipment-payment-status.is-partially-paid, .shipment-payment-status.is-pending { background: #fef3c7; color: #92400e; }
+.profile-page .shipments-stack .shipment-payment-cards { display: none; list-style: none; padding: 0; margin: 0; }
+.shipment-payment-card { min-width: 0; padding: .85rem; border: 1px solid #e2e8f0; border-radius: .85rem; background: #fff; }
+.shipment-payment-card__heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.shipment-payment-card__heading .shipment-payment-product { flex: 1 1 8rem; min-width: 0; }
+.shipment-payment-card__reference { margin: .7rem 0; overflow-wrap: anywhere; }
+.shipment-payment-card__reference span { display: block; font-size: .73rem; color: #64748b; margin-bottom: .2rem; }
+.shipment-payment-card__reference strong { font-size: .8rem; font-weight: 600; }
+.shipment-payment-card__amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: .65rem 0; border-top: 1px solid #e2e8f0; gap: .5rem; }
+.shipment-payment-card__amounts > div { min-width: 0; overflow-wrap: anywhere; }
+.shipment-payment-card__amounts > div:last-child { grid-column: 1 / -1; }
+.shipment-payment-card__amounts dt { color: #64748b; font-size: .75rem; }
+.shipment-payment-card__amounts dd { margin: .2rem 0 0; font-size: .9rem; font-weight: 750; }
+.shipment-payment-card > button { width: 100%; min-height: 44px; margin-top: .4rem; }
+
+@container (max-width: 720px) {
+  .profile-page .shipments-stack .shipment-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-page .shipments-stack .shipment-payment-history { display: none; }
+  .profile-page .shipments-stack .shipment-payment-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .customer-shipment-timeline { flex-direction: column; gap: 0; margin-block: 1rem; }
+  .customer-shipment-step { flex: none; grid-template-columns: 30px minmax(0, 1fr); align-items: start; justify-items: start; gap: .7rem; text-align: left; padding-bottom: .9rem; }
+  .customer-shipment-step:last-child { padding-bottom: 0; }
+  .customer-shipment-step:not(:last-child)::after { left: 14px; top: 30px; width: 2px; height: calc(100% - 30px); }
+  .customer-shipment-step__copy { align-self: center; }
+  .customer-shipment-step__copy strong { font-size: .85rem; }
+}
+@container (max-width: 360px) {
+  .profile-page .shipments-stack .shipment-panel { padding: .7rem; }
+  .profile-page .shipments-stack .shipment-card { padding: .75rem; }
+  .profile-page .shipments-stack .shipment-stat { padding: .65rem; }
+  .profile-page .shipments-stack .shipment-stat strong { font-size: 1.45rem; }
+  .profile-page .shipments-stack .shipment-stat span { font-size: .8rem; }
+  .profile-page .shipments-stack .shipment-stat small { font-size: .73rem; }
+  .profile-page .shipments-stack .shipment-card__meta div { padding: .65rem; }
+  .profile-page .shipments-stack .shipment-card__meta strong { font-size: .84rem; }
+  .profile-page .shipments-stack .shipment-card__meta span { font-size: .7rem; }
+  .profile-page .shipments-stack .orders-item { grid-template-columns: 2.3rem minmax(0, 1fr) auto; }
+  .profile-page .shipments-stack .orders-item__media { width: 2.3rem; height: 2.3rem; }
+  .shipment-payment-card { padding: .7rem; }
+}
+@media (max-width: 767px) {
+  .profile-page .profile-layout:has(.shipments-stack) { grid-template-columns: minmax(0, 1fr); }
+  .profile-page .profile-section:has(> .shipments-stack) { padding: .9rem; }
+  .profile-page .shipments-stack .shipment-payment-trigger { justify-content: stretch; }
+  .profile-page .shipments-stack .shipment-payment-trigger > button { flex: 1 1 100%; width: 100%; }
+  .shipment-support-link { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; padding: 0 .65rem; color: #1d4ed8; font-weight: 700; font-size: .85rem; }
+  /* Keep the floating support bubble from covering payment controls; the
+     inline support links keep help accessible without overlaying content. */
+  body:has(.profile-page .shipments-stack) .whatsapp-widget { display: none; }
+}
+body[data-theme="dark"] .customer-shipment-timeline { --step-line: #334155; --step-muted: #cbd5e1; }
+body[data-theme="dark"] .customer-shipment-step.is-done .customer-shipment-step__copy strong { color: #86efac; }
+body[data-theme="dark"] .customer-shipment-step.is-active .customer-shipment-step__copy strong,
+body[data-theme="dark"] .shipment-support-link { color: #93c5fd; }
+body[data-theme="dark"] .shipment-payment-card { background: #111827; border-color: #334155; }
+body[data-theme="dark"] .shipment-payment-card__amounts { border-color: #334155; }
+body[data-theme="dark"] .shipment-payment-product small,
+body[data-theme="dark"] .shipment-history-panel .shipment-panel__header p,
+body[data-theme="dark"] .shipment-payment-card__reference span,
+body[data-theme="dark"] .shipment-payment-card__amounts dt,
+body[data-theme="dark"] .profile-page .shipments-stack .shipment-stat small { color: #cbd5e1; }
+body[data-theme="dark"] .profile-page .shipments-stack .shipment-payment-history :is(th, td) { border-color: #334155; }
