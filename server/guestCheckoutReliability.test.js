@@ -98,3 +98,16 @@ test("purchased guest cart quantities are removed once while unrelated lines sur
   run(options);
   assert.deepEqual(items,[{cartKey:"shoe:blue",quantity:1},{cartKey:"bag:red",quantity:1}]);
 });
+
+test("0085 repairs the settlement column collision without changing replay or access semantics",()=>{
+  const repair=fs.readFileSync(new URL("../supabase/migrations/20261221_0085_repair_guest_settlement.sql",import.meta.url),"utf8");
+  assert.match(repair,/create or replace function public\.settle_paid_guest_checkout/);
+  assert.match(repair,/\bv_shipping_total numeric/);
+  assert.doesNotMatch(repair,/\bshipping_total numeric/);
+  assert.match(repair,/into v_shipping_total,shipping_due,has_pending/);
+  assert.match(repair,/when v_shipping_total>shipping_due/);
+  assert.match(repair,/when v_shipping_total>0 then 'paid'/);
+  const before=sql.slice(sql.indexOf("create function public.settle_paid_guest_checkout"),sql.indexOf("-- Authenticated customers")).trim();
+  const after=repair.slice(repair.indexOf("create or replace function"),repair.lastIndexOf("commit;")).trim();
+  assert.equal(after.replace("create or replace function","create function").replaceAll("v_shipping_total","shipping_total"),before);
+});

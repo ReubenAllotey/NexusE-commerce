@@ -161,6 +161,7 @@ function mapOrderBundleToLegacyViewModel(bundle = {}, fallbackItems = []) {
     id: clean(readField(order, "id", "id")),
     orderNumber: clean(readField(order, "orderNumber", "order_number")),
     customerId: clean(readField(order, "customerId", "user_id")),
+    guestCheckout: Boolean(clean(readField(order, "guestEmail", "guest_email"))),
     customerName:
       clean(readField(order, "customerName", "customer_name")) ||
       clean(readField(order, "customer_name", "customer_name")) ||

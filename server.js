@@ -6466,7 +6466,7 @@ async function handleAdminGuestAccountSetupReconcile(req, res) {
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from("orders")
-    .select("id")
+    .select("id, guest_email, customer_email, status")
     .eq(orderId ? "id" : "order_number", orderId || orderNumber)
     .maybeSingle();
   if (orderError) {
@@ -6478,29 +6478,44 @@ async function handleAdminGuestAccountSetupReconcile(req, res) {
     return;
   }
 
-  try {
-    const result = await reconcileGuestAccountSetupForOrder(order.id);
-    if (!result.ok) {
-      sendJson(res, result.code === "payment_not_verified" || result.code === "guest_email_missing" ? 409 : 503, {
-        ok: false,
-        code: result.code,
-        retryable: Boolean(result.retryable),
-        message: result.message,
-      });
-      return;
-    }
+  const guestEmail = clean(order.guest_email).toLowerCase();
+  if (!isValidQueuedEmailAddress(guestEmail) || guestEmail !== clean(order.customer_email).toLowerCase()
+    || ["cancelled", "canceled"].includes(clean(order.status).toLowerCase())) {
+    return sendJson(res, 409, { ok: false, message: "Only active guest orders with a valid matching email can be recovered." });
+  }
 
-    sendJson(res, 200, {
-      ok: true,
-      skipped: Boolean(result.skipped),
-      duplicate: Boolean(result.duplicate),
-      payment: result.payment,
-      order: result.order,
-      message: result.skipped
-        ? "No account setup notification was required for this order."
-        : result.duplicate
-          ? "The account setup notification already exists."
-          : "The account setup notification was saved and queued through the existing notification system.",
+  try {
+    // Recover only an already persisted verified product payment; never create a charge.
+    const {data: payment, error: paymentError} = await supabaseAdmin.from("payments")
+      .select("id, order_id, user_id, payment_purpose, status, amount, amount_minor, currency")
+      .eq("order_id", order.id).eq("payment_purpose", "order").eq("status", "successful")
+      .order("paid_at", {ascending: false}).limit(1).maybeSingle();
+    if (paymentError) throw paymentError;
+    if (!payment) return sendJson(res, 409, {ok:false, message:"No verified product payment was found for this order. For a combined checkout, open the order with the payment reference."});
+    const {data: settled, error: settleError} = await supabaseAdmin.rpc("settle_paid_guest_checkout", {p_order_id: order.id});
+    if (settleError) throw settleError;
+    if (settled !== true) return sendJson(res, 409, {ok:false, message:"The verified payment does not cover the full checkout amount."});
+    const refreshed = await loadOrderBundle(order.id);
+    if (!refreshed.ok || clean(refreshed.order?.payment_status) !== "paid") throw new Error("Order settlement could not be confirmed.");
+    // Try both notifications independently. A retry uses the same unique event keys.
+    let confirmation = {ok:false};
+    let result = {ok:false};
+    try {
+      confirmation = await ensureOrderConfirmationNotification(payment, refreshed.order);
+    } catch (error) { console.error("Admin guest order confirmation deferred:", error?.message); }
+    try {
+      result = await reconcileGuestAccountSetupForOrder(order.id);
+    } catch (error) { console.error("Admin guest account setup deferred:", error?.message); }
+    const complete = Boolean(confirmation.ok && result.ok);
+    sendJson(res, complete ? 200 : 503, {
+      ok: complete,
+      paymentStatus: "paid",
+      confirmationQueued: Boolean(confirmation.ok),
+      accountSetupPending: !result.ok,
+      accountSetupSkipped: Boolean(result.skipped),
+      message: complete
+        ? (result.skipped ? "Order recovered and confirmation queued. The customer can sign in or reset their existing password." : "Order recovered. Confirmation and account setup notifications are queued or already recorded.")
+        : "The order is paid. Some notifications could not be queued yet. Retry recovery safely.",
     });
   } catch (error) {
     console.error("Guest account setup reconciliation failed:", error?.message || "Unknown error");

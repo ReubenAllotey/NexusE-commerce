@@ -234,6 +234,8 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
   const filterTriggerRef = useRef(null);
   const activeFilterCount = countActiveOrderFilters(appliedFilters);
   const [openOrderId, setOpenOrderId] = useState(null);
+  const [guestRecovery, setGuestRecovery] = useState(null);
+  const guestRecoveryInFlight = useRef(false);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [statusModalOrderId, setStatusModalOrderId] = useState(null);
   const [statusDraft, setStatusDraft] = useState("processing");
@@ -478,6 +480,28 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [isFilterMenuOpen]);
+
+  const recoverGuestOrder = async (order) => {
+    if (!order?.id || guestRecoveryInFlight.current) return;
+    guestRecoveryInFlight.current = true;
+    setGuestRecovery({orderId: order.id, loading: true, message: ""});
+    try {
+      const {data, error} = await supabase.auth.getSession();
+      if (error || !data?.session?.access_token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/admin/guest-account-setup/reconcile", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}`},
+        body: JSON.stringify({orderId: order.id}),
+      });
+      const result = await response.json();
+      setGuestRecovery({orderId: order.id, loading: false, ok: response.ok && result.ok, message: result.message || "Recovery could not be confirmed."});
+      if (result.paymentStatus === "paid") await runOrdersRefresh({silent: true});
+    } catch (error) {
+      setGuestRecovery({orderId: order.id, loading: false, ok: false, message: error?.message || "Recovery failed. Try again."});
+    } finally {
+      guestRecoveryInFlight.current = false;
+    }
+  };
 
   const openStatusModal = (order) => {
     setStatusModalOrderId(order.id);
@@ -1412,6 +1436,20 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                   </dl>
                 </section>
               </div>
+
+              {(activeViewOrder.guestCheckout || !activeViewOrder.customerId) && getOrderPaymentStatus(activeViewOrder) === "paid" && !["cancelled", "canceled"].includes(getOrderSummaryStatus(activeViewOrder)) ? (
+                <section className="admin-orders-view-modal__section">
+                  <h3>Guest checkout recovery</h3>
+                  <p>Complete a verified guest order and queue missing confirmation or account setup emails. No new payment is created.</p>
+                  <button type="button" className="admin-orders-modal__button admin-orders-modal__button--primary"
+                    disabled={Boolean(guestRecovery?.loading)} onClick={() => recoverGuestOrder(activeViewOrder)}>
+                    {guestRecovery?.loading ? "Recovering…" : "Recover Guest Order"}
+                  </button>
+                  {guestRecovery?.orderId === activeViewOrder.id && guestRecovery.message ? (
+                    <p role={guestRecovery.ok ? "status" : "alert"}>{guestRecovery.message}</p>
+                  ) : null}
+                </section>
+              ) : null}
 
               <section className="admin-orders-view-modal__total">
                 <div><span>Items subtotal</span><strong>{formatMoney(activeViewOrder.subtotal ?? 0)}</strong></div>{activeViewOrder.couponDiscount > 0 && <div><span>Coupon ({activeViewOrder.couponCode})</span><strong>−{formatMoney(activeViewOrder.couponDiscount)}</strong></div>}{activeViewOrder.orderCreditApplied > 0 && <div><span>Credit deducted from order</span><strong>−{formatMoney(activeViewOrder.orderCreditApplied)}</strong></div>}
