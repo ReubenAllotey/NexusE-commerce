@@ -17660,14 +17660,17 @@ body[data-theme="dark"] .home-page .site-footer {
 }
 
 /* Focused auth layout refinements. Keep these overrides scoped to the affected variants. */
-.auth-page .auth-form__row.auth-form__row--login-options {
+.auth-page .auth-form__row.auth-form__row--login-options,
+.auth-page .auth-form__row.auth-form__row--existing-account {
   align-items: center;
+  flex-direction: row;
   flex-wrap: nowrap;
   gap: 0.75rem;
   font-size: 14px;
 }
 
-.auth-page .auth-form__row--login-options > a {
+.auth-page .auth-form__row--login-options > a,
+.auth-page .auth-form__row--existing-account > a {
   flex: 0 0 auto;
   white-space: nowrap;
 }
@@ -17677,6 +17680,7 @@ body[data-theme="dark"] .home-page .site-footer {
   min-height: 16px;
   padding: 0;
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .auth-page .auth-form__row--login-options .auth-form__check input {
@@ -17684,6 +17688,7 @@ body[data-theme="dark"] .home-page .site-footer {
   min-width: 16px;
   height: 16px;
   min-height: 16px;
+  padding: 0;
 }
 
 .auth-page .auth-verification {
@@ -17707,17 +17712,37 @@ body[data-theme="dark"] .home-page .site-footer {
   overscroll-behavior: contain;
 }
 
-@media (max-width: 540px) {
-  .auth-page .auth-form__row.auth-form__row--login-options {
+@media (max-width: 768px) {
+  .auth-page .auth-form__row.auth-form__row--login-options,
+  .auth-page .auth-form__row.auth-form__row--existing-account {
+    justify-content: space-between;
     gap: 0.5rem;
+    min-width: 0;
   }
 
+  .auth-page .auth-form__row.auth-form__row--existing-account {
+    justify-content: center;
+    gap: 1.25rem;
+  }
+
+  .auth-page .auth-form__row--login-options label.auth-form__check,
+  .auth-page .auth-form__row--login-options > a,
+  .auth-page .auth-form__row--existing-account > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+  }
 }
 
 @media (max-width: 380px) {
   .auth-page .auth-form__row.auth-form__row--login-options {
-    align-items: center;
-    flex-direction: row;
+    font-size: 13px;
+    gap: 0.375rem;
+  }
+
+  .auth-page .auth-form__row--login-options label.auth-form__check {
+    font-size: inherit;
+    gap: 0.35rem;
   }
 }
 

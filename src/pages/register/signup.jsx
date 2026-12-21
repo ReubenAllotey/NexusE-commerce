@@ -627,7 +627,7 @@ function Signup() {
 
             {error || oauthCallbackError ? <p className="auth-form__error" role="alert">{error || oauthCallbackError}</p> : null}
             {existingAccount ? (
-              <div className="auth-form__row">
+              <div className="auth-form__row auth-form__row--existing-account">
                 <Link to="/register/login" state={location.state}>Log in</Link>
                 <Link to="/register/forgot-password">Reset password</Link>
               </div>
