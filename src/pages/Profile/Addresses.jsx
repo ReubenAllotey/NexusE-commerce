@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import ProfileSupportLinks from "./ProfileSupportLinks";
+import "./profileForms.css";
 import ProfileSectionShell from "./ProfileSectionShell";
 
 const GHANA_REGIONS = [
@@ -43,7 +45,7 @@ function clean(value) {
 }
 
 function formatLocation(address) {
-  return [address?.city, address?.country].filter(Boolean).join(", ");
+  return [address?.region, address?.country].filter(Boolean).join(", ");
 }
 
 function AddressCard({
@@ -65,11 +67,9 @@ function AddressCard({
           <h3>{address.city || "Delivery Location"}</h3>
           {address.isDefault ? <span className="address-card__badge">Default</span> : null}
         </div>
-
       </div>
 
       <div className="address-card__body">
-        <p className="address-card__line">{address.city || "Delivery location not added"}</p>
         {address.region ? (
           <p className="address-card__line address-card__line--muted">{address.region}</p>
         ) : null}
@@ -79,10 +79,6 @@ function AddressCard({
           <p className="address-card__line address-card__line--muted">
             Landmark: {address.landmark}
           </p>
-        ) : null}
-
-        {address.isDefault ? (
-          <p className="address-card__default-note">Default Delivery Location</p>
         ) : null}
       </div>
 
@@ -132,8 +128,13 @@ function Addresses({
     () => (Array.isArray(addresses) ? addresses.filter(Boolean) : []),
     [addresses],
   );
-  const defaultAddress = visibleAddresses.find((address) => address.isDefault) ?? visibleAddresses[0] ?? null;
+  const defaultAddress = visibleAddresses.find((address) => address.isDefault) ?? null;
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const formDialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = formDialogRef.current;
+    if (isFormOpen && dialog && !dialog.open) dialog.showModal();
+  }, [isFormOpen]);
   const [editingAddress, setEditingAddress] = useState(null);
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
@@ -185,6 +186,7 @@ function Addresses({
   }
 
   function closeForm() {
+    formDialogRef.current?.close();
     setIsFormOpen(false);
     setEditingAddress(null);
     setFormError("");
@@ -353,9 +355,10 @@ function Addresses({
         </div>
 
         {statusMessage ? (
-          <p className={`addresses-feedback addresses-feedback--${statusTone}`}>{statusMessage}</p>
+          <p className={`addresses-feedback addresses-feedback--${statusTone}`} role="status">{statusMessage}</p>
         ) : null}
 
+        {formError && !isFormOpen ? <p className="address-modal__error" role="alert">{formError}</p> : null}
         <div className="addresses-toolbar">
           <button
             type="button"
@@ -365,6 +368,7 @@ function Addresses({
           >
             <><span aria-hidden="true">+</span> Add New Delivery Location</>
           </button>
+          <ProfileSupportLinks />
         </div>
 
         {isLoading ? (
@@ -404,39 +408,18 @@ function Addresses({
           <section className="addresses-empty">
             <h2>No Delivery Locations Found</h2>
             <p>Add a delivery location to receive your orders quickly and easily.</p>
-            <button type="button" className="addresses-empty__button" onClick={openCreateForm}>
-              + Add New Delivery Location
-            </button>
           </section>
         )}
-
-        {visibleAddresses.length > 0 ? (
-          <div className="addresses-footer">
-            <button
-              type="button"
-              className="addresses-footer__button"
-              onClick={openCreateForm}
-              disabled={isLoading || isSaving || Boolean(deletingAddressId) || Boolean(defaultingAddressId)}
-            >
-              <><span aria-hidden="true">+</span> Add New Delivery Location</>
-            </button>
-          </div>
-        ) : null}
       </div>
 
       {isFormOpen ? (
-        <div className="address-modal" role="dialog" aria-modal="true" aria-labelledby="address-form-title">
-          <button
-            type="button"
-            className="address-modal__scrim"
-            aria-label="Close address form"
-            onClick={closeForm}
-          />
-
+        <dialog ref={formDialogRef} className="address-modal address-modal--customer" aria-labelledby="address-form-title"
+          onCancel={(event) => { event.preventDefault(); if (!isSaving) closeForm(); }}
+          onClick={(event) => { if (event.target === event.currentTarget && !isSaving) closeForm(); }}>
           <div className="address-modal__panel">
             <header className="address-modal__header">
               <div>
-                <p>{editingAddress ? "Delivery" : "Delivery"}</p>
+                <p>Delivery</p>
                 <h2 id="address-form-title">
                   {editingAddress ? "Edit Delivery Location" : "Add Delivery Location"}
                 </h2>
@@ -449,11 +432,11 @@ function Addresses({
                 aria-label="Close address form"
                 disabled={isSaving}
               >
-                x
+                ×
               </button>
             </header>
 
-            <form className="address-modal__form" onSubmit={handleSubmit}>
+            <form className="address-modal__form" onSubmit={handleSubmit} noValidate>
               <div className="address-modal__grid">
                 <label className="address-modal__field">
                   <span>Country <em aria-hidden="true">*</em></span>
@@ -467,8 +450,9 @@ function Addresses({
                     autoComplete="country-name"
                     disabled={isSaving}
                     aria-invalid={Boolean(fieldErrors.country)}
+                    aria-describedby={fieldErrors.country ? "profile-address-country-error" : undefined}
                   />
-                  {fieldErrors.country ? <small className="address-modal__field-error">{fieldErrors.country}</small> : null}
+                  {fieldErrors.country ? <small id="profile-address-country-error" className="address-modal__field-error">{fieldErrors.country}</small> : null}
                 </label>
 
                 <label className="address-modal__field">
@@ -482,11 +466,12 @@ function Addresses({
                     autoComplete="address-level1"
                     disabled={isSaving}
                     aria-invalid={Boolean(fieldErrors.region)}
+                    aria-describedby={fieldErrors.region ? "profile-address-region-error" : undefined}
                   >
                     <option value="">Select your region</option>
                     {GHANA_REGIONS.map((region) => <option key={region} value={region}>{region}</option>)}
                   </select>
-                  {fieldErrors.region ? <small className="address-modal__field-error">{fieldErrors.region}</small> : null}
+                  {fieldErrors.region ? <small id="profile-address-region-error" className="address-modal__field-error">{fieldErrors.region}</small> : null}
                 </label>
 
                 <label className="address-modal__field address-modal__field--full">
@@ -501,8 +486,9 @@ function Addresses({
                     autoComplete="address-level2"
                     disabled={isSaving}
                     aria-invalid={Boolean(fieldErrors.city)}
+                    aria-describedby={fieldErrors.city ? "profile-address-city-error" : undefined}
                   />
-                  {fieldErrors.city ? <small className="address-modal__field-error">{fieldErrors.city}</small> : null}
+                  {fieldErrors.city ? <small id="profile-address-city-error" className="address-modal__field-error">{fieldErrors.city}</small> : null}
                 </label>
 
                 <label className="address-modal__field">
@@ -529,7 +515,7 @@ function Addresses({
                 <span>Set as Default Delivery Location</span>
               </label>
 
-              {formError ? <p className="address-modal__error">{formError}</p> : null}
+              {formError ? <p className="address-modal__error" role="alert">{formError}</p> : null}
 
               <div className="address-modal__actions">
                 <button
@@ -550,7 +536,7 @@ function Addresses({
               </div>
             </form>
           </div>
-        </div>
+        </dialog>
       ) : null}
     </ProfileSectionShell>
   );

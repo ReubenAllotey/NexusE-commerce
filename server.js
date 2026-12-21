@@ -1625,12 +1625,41 @@ function isValidPushEndpoint(value) {
 }
 
 async function handlePushPublicKey(req, res) {
-  if (!webPushConfigured) {
-    sendJson(res, 503, { ok: false, message: "Push notifications are not configured." });
+  if (!webPushConfigured || !isPushQueueEnabled()) {
+    sendJson(res, 503, { ok: false, message: "Push notification delivery is currently unavailable. Please try again later." });
     return;
   }
 
   sendJson(res, 200, { ok: true, publicKey: vapidPublicKey });
+}
+
+async function handlePushStatus(req, res) {
+  const authResult = await getAuthenticatedUser(req);
+  if (!authResult.ok || !authResult.user) {
+    sendJson(res, 401, { ok: false, message: authResult.message || "Please sign in to continue." });
+    return;
+  }
+  if (!supabaseAdmin || !webPushConfigured || !isPushQueueEnabled()) {
+    sendJson(res, 503, { ok: false, message: "Push notification delivery is currently unavailable. Please try again later." });
+    return;
+  }
+  const body = normalizePayload(await readJsonBody(req));
+  const endpoint = clean(body.endpoint);
+  if (!isValidPushEndpoint(endpoint)) {
+    sendJson(res, 400, { ok: false, message: "A valid push subscription is required." });
+    return;
+  }
+  const { data, error } = await supabaseAdmin.from("push_subscriptions")
+    .select("id")
+    .eq("user_id", authResult.user.id)
+    .eq("endpoint", endpoint)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) {
+    sendJson(res, 500, { ok: false, message: "Unable to confirm notification settings. Please try again." });
+    return;
+  }
+  sendJson(res, 200, { ok: true, active: Boolean(data) });
 }
 
 async function handlePushSubscribe(req, res) {
@@ -10237,6 +10266,11 @@ export function createHttpServer() {
 
   if (pathname === "/api/push/public-key" && req.method === "GET") {
     await handlePushPublicKey(req, res);
+    return;
+  }
+
+  if (pathname === "/api/push/status" && req.method === "POST") {
+    await handlePushStatus(req, res);
     return;
   }
 

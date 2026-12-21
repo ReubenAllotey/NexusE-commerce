@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import ProfileSupportLinks from "./ProfileSupportLinks";
+import "./profileForms.css";
 import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
-import { disablePushNotifications, enablePushNotifications, getPushSupport } from "../../shared/pushSubscription";
+import { disablePushNotifications, enablePushNotifications, getPushDeviceStatus, getPushSupport } from "../../shared/pushSubscription";
 
 function getInitials(name = "") {
   return String(name)
@@ -61,12 +63,14 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
   const [photoPreview, setPhotoPreview] = useState("");
   const [profileMessage, setProfileMessage] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
+  const [passwordError, setPasswordError] = useState("");
   const [error, setError] = useState("");
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
-  const [pushStatus, setPushStatus] = useState("unknown");
+  const [devicePushStatus, setPushStatus] = useState("unknown");
   const [pushMessage, setPushMessage] = useState("");
+  const [pushMessageSuccess, setPushMessageSuccess] = useState(false);
   const [isUpdatingPush, setIsUpdatingPush] = useState(false);
 
   useEffect(() => {
@@ -78,6 +82,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
       setError("");
       setProfileMessage("");
       setPasswordMessage("");
+      setPasswordError("");
 
       const { data: userData, error: userError } = await supabase.auth.getUser();
 
@@ -150,31 +155,30 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
 
   const isAccountEditable = profile?.status === "active";
   const pushSupport = getPushSupport();
+  const pushStatus = pushSupport.supported ? devicePushStatus : "unsupported";
 
   useEffect(() => {
     let isActive = true;
     if (!pushSupport.supported) {
-      setPushStatus("unsupported");
       return () => {
         isActive = false;
       };
     }
 
-    navigator.serviceWorker.ready
-      .then((registration) => registration.pushManager.getSubscription())
-      .then((subscription) => {
+    getPushDeviceStatus()
+      .then((status) => { if (isActive) setPushStatus(status); })
+      .catch((error) => {
         if (isActive) {
-          setPushStatus(subscription ? "enabled" : Notification.permission === "denied" ? "blocked" : "disabled");
+          setPushStatus("reconnect");
+          setPushMessageSuccess(false);
+          setPushMessage(error.message || "Could not confirm notifications. Please try again.");
         }
-      })
-      .catch(() => {
-        if (isActive) setPushStatus("disabled");
       });
 
     return () => {
       isActive = false;
     };
-  }, [pushSupport.supported]);
+  }, [pushSupport.supported, authUser?.id]);
   const passwordResetRequired = Boolean(authUser?.mustChangePassword);
   const statusMessage =
     profile?.status && profile.status !== "active"
@@ -197,6 +201,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
   const handlePasswordChange = (event) => {
     const { name, value } = event.target;
     setPasswordForm((current) => ({ ...current, [name]: value }));
+    setPasswordError("");
   };
 
   const handlePhotoChange = (event) => {
@@ -286,12 +291,12 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
 
   const handleUpdatePassword = async (event) => {
     event.preventDefault();
-    setError("");
+    setPasswordError("");
     setPasswordMessage("");
     setProfileMessage("");
 
     if (!isAccountEditable) {
-      setError("Your account is not active, so password changes are disabled.");
+      setPasswordError("Your account is not active, so password changes are disabled.");
       return;
     }
 
@@ -299,12 +304,12 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
     const confirmPassword = passwordForm.confirmPassword.trim();
 
     if (!newPassword || !confirmPassword) {
-      setError("Please enter and confirm your new password.");
+      setPasswordError("Please enter and confirm your new password.");
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError("New password and confirm password do not match.");
+      setPasswordError("New password and confirm password do not match.");
       return;
     }
 
@@ -359,11 +364,11 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
     } catch (passwordError) {
       const errorMessage = String(passwordError?.message || "");
       if (/different from the old password/i.test(errorMessage)) {
-        setError("Choose a new password that is different from your previous password.");
+        setPasswordError("Choose a new password that is different from your previous password.");
       } else if (passwordError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
-        setError("Your password may have been updated, but the account update could not be confirmed. Please try again.");
+        setPasswordError("Your password may have been updated, but the account update could not be confirmed. Please try again.");
       } else {
-        setError("Unable to update your password right now. Please try again.");
+        setPasswordError("Unable to update your password right now. Please try again.");
       }
     } finally {
       setIsUpdatingPassword(false);
@@ -372,6 +377,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
 
   const handleEnablePush = async () => {
     setIsUpdatingPush(true);
+    setPushMessageSuccess(false);
     setPushMessage("");
     try {
       const result = await enablePushNotifications();
@@ -381,8 +387,10 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
         return;
       }
       setPushStatus("enabled");
+      setPushMessageSuccess(true);
       setPushMessage("Notifications are enabled on this device.");
     } catch (pushError) {
+      setPushStatus("reconnect");
       setPushMessage(pushError.message || "Unable to enable notifications right now.");
     } finally {
       setIsUpdatingPush(false);
@@ -391,10 +399,12 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
 
   const handleDisablePush = async () => {
     setIsUpdatingPush(true);
+    setPushMessageSuccess(false);
     setPushMessage("");
     try {
       await disablePushNotifications();
       setPushStatus("disabled");
+      setPushMessageSuccess(true);
       setPushMessage("Notifications are disabled on this device.");
     } catch (pushError) {
       setPushMessage(pushError.message || "Unable to disable notifications right now.");
@@ -404,22 +414,15 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
   };
 
   return (
-    <main className="account-settings-page">
+    <section className="account-settings-page" aria-label="Account settings">
       <section className="account-settings-shell">
         <header className="account-settings-header">
           <div>
-            <p className="account-settings-header__eyebrow">Account Settings</p>
             <h1>Account Settings</h1>
             <span>Manage your profile, password, and account access.</span>
           </div>
 
-          <div className="account-settings-header__avatar" aria-label="Profile avatar">
-            {photoPreview ? (
-              <img src={photoPreview} alt="Profile" />
-            ) : (
-              <span>{avatarLabel || "U"}</span>
-            )}
-          </div>
+          <ProfileSupportLinks />
         </header>
 
         {isLoadingProfile ? (
@@ -445,7 +448,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
             </span>
           </div>
 
-          <form className="account-settings-form" onSubmit={handleSaveProfile}>
+          <form className="account-settings-form" onSubmit={handleSaveProfile} noValidate>
             <div className="account-settings-profile">
               <label className="account-settings-photo">
                 <span>Profile Photo</span>
@@ -467,10 +470,12 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
 
               <div className="account-settings-grid">
                 <label className="account-settings-field">
-                  <span>Full Name</span>
+                  <span>Full Name <em aria-hidden="true">*</em></span>
                   <input
                     type="text"
                     name="fullName"
+                    required
+                    autoComplete="name"
                     value={profileForm.fullName}
                     onChange={handleProfileChange}
                     placeholder="Enter your full name"
@@ -483,6 +488,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                   <input
                     type="tel"
                     name="phoneNumber"
+                    autoComplete="tel"
                     value={profileForm.phoneNumber}
                     onChange={handleProfileChange}
                     placeholder="024 XXX XXXX"
@@ -495,6 +501,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                   <input
                     type="date"
                     name="dateOfBirth"
+                    autoComplete="bday"
                     value={profileForm.dateOfBirth}
                     onChange={handleProfileChange}
                     disabled={!isAccountEditable || isLoadingProfile || isSavingProfile}
@@ -520,8 +527,8 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
             </div>
 
             <div className="account-settings-actions">
-              {error ? <p className="account-settings-error">{error}</p> : null}
-              {profileMessage ? <p className="account-settings-message">{profileMessage}</p> : null}
+              {error ? <p className="account-settings-error" role="alert">{error}</p> : null}
+              {profileMessage ? <p className="account-settings-message" role="status">{profileMessage}</p> : null}
               <button
                 type="submit"
                 className="account-settings-button"
@@ -541,35 +548,46 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                 <h2>Push notifications</h2>
               </div>
               <span className={`account-settings-status${pushStatus === "enabled" ? " is-active" : ""}`}>
-                {pushStatus === "enabled" ? "Enabled" : pushStatus === "blocked" ? "Blocked" : "Off"}
+                {pushStatus === "enabled" ? "Enabled" : pushStatus === "blocked" ? "Blocked" : pushStatus === "unsupported" ? "Unavailable" : pushStatus === "unknown" ? "Checking…" : pushStatus === "reconnect" ? "Needs attention" : "Off"}
               </span>
             </div>
 
-            <p className="account-settings-message account-settings-push-panel__copy">
+            <p className="account-settings-push-panel__copy">
               Get important order, payment, and shipment updates on this device. Your browser permission stays under your control.
             </p>
             {pushStatus === "unsupported" ? (
-              <p className="account-settings-error">This browser does not support push notifications.</p>
+              <div className="account-settings-unavailable" role="status">
+                {pushSupport.needsInstall ? <>
+                  <strong>Enable notifications on iPhone or iPad</strong>
+                  <ol>
+                    <li>Open Nexus in Safari and tap Share.</li>
+                    <li>Choose Add to Home Screen (Open as Web App, if shown).</li>
+                    <li>Open Nexus from your Home Screen, sign in and enable notifications in Account Settings.</li>
+                  </ol>
+                  <small>Requires iOS or iPadOS 16.4 or later.</small>
+                </> : "This browser does not support push notifications. Order updates are still available in your account."}
+              </div>
             ) : null}
-            {pushMessage ? <p className={pushStatus === "enabled" || pushStatus === "disabled" ? "account-settings-message" : "account-settings-error"}>{pushMessage}</p> : null}
-            <div className="account-settings-actions">
+            {pushStatus === "blocked" && <p className="account-settings-unavailable" role="status">Allow notifications in your browser or device settings, then reopen this page.</p>}
+            {pushMessage ? <p role="status" className={pushMessageSuccess ? "account-settings-message" : "account-settings-error"}>{pushMessage}</p> : null}
+            {pushStatus !== "unsupported" && <div className="account-settings-actions">
               <button
                 type="button"
                 className="account-settings-button"
                 onClick={handleEnablePush}
-                disabled={isUpdatingPush || pushStatus === "enabled" || pushStatus === "unsupported" || pushStatus === "blocked"}
+                disabled={isUpdatingPush || pushStatus === "unknown" || pushStatus === "enabled" || pushStatus === "unsupported" || pushStatus === "blocked"}
               >
-                {isUpdatingPush ? "Updating..." : "Enable Notifications"}
+                {isUpdatingPush ? "Updating..." : pushStatus === "unknown" ? "Checking..." : pushStatus === "reconnect" ? "Retry Enable Notifications" : "Enable Notifications"}
               </button>
               <button
                 type="button"
                 className="account-settings-button account-settings-button--ghost"
                 onClick={handleDisablePush}
-                disabled={isUpdatingPush || pushStatus !== "enabled"}
+                disabled={isUpdatingPush || !["enabled", "reconnect"].includes(pushStatus)}
               >
                 Disable on This Device
               </button>
-            </div>
+            </div>}
           </section>
 
           <section className="account-settings-panel">
@@ -602,13 +620,15 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
               </div>
             </div>
 
-            <form className="account-settings-form" onSubmit={handleUpdatePassword}>
+            <form className="account-settings-form" onSubmit={handleUpdatePassword} noValidate>
               <div className="account-settings-grid">
                 <label className="account-settings-field">
-                  <span>New Password</span>
+                  <span>New Password <em aria-hidden="true">*</em></span>
                   <input
                     type="password"
                     name="newPassword"
+                    required
+                    autoComplete="new-password"
                     value={passwordForm.newPassword}
                     onChange={handlePasswordChange}
                     placeholder="Create new password"
@@ -617,10 +637,12 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                 </label>
 
                 <label className="account-settings-field">
-                  <span>Confirm New Password</span>
+                  <span>Confirm New Password <em aria-hidden="true">*</em></span>
                   <input
                     type="password"
                     name="confirmPassword"
+                    required
+                    autoComplete="new-password"
                     value={passwordForm.confirmPassword}
                     onChange={handlePasswordChange}
                     placeholder="Confirm password"
@@ -629,7 +651,8 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
                 </label>
               </div>
 
-              {passwordMessage ? <p className="account-settings-message">{passwordMessage}</p> : null}
+              {passwordError ? <p className="account-settings-error" role="alert">{passwordError}</p> : null}
+              {passwordMessage ? <p className="account-settings-message" role="status">{passwordMessage}</p> : null}
 
               <button
                 type="submit"
@@ -665,7 +688,7 @@ function AccountSettings({ authUser = null, onUpdateAuthUser = () => {} }) {
           </div>
         </section>
       </section>
-    </main>
+    </section>
   );
 }
 

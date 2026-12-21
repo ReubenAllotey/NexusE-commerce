@@ -1,0 +1,185 @@
+/* Scoped customer settings and address layouts. Content widths are constrained
+   at every grid boundary so dates, file controls and long text cannot expand
+   the profile column on mobile. */
+.profile-page .profile-content:has(.account-settings-page, .addresses-stack) {
+  min-width: 0;
+  max-width: 100%;
+}
+.profile-page .account-settings-page {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  container-type: inline-size;
+}
+.profile-page .account-settings-page :is(.account-settings-shell, .account-settings-header, .account-settings-panel, .account-settings-form, .account-settings-profile, .account-settings-photo, .account-settings-grid, .account-settings-grid--two, .account-settings-field, .account-settings-actions, .account-settings-header > div, .account-settings-panel__header > div) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.profile-page .account-settings-page :is(.account-settings-shell, .account-settings-form, .account-settings-field, .account-settings-photo) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-page .account-settings-page .account-settings-shell { gap: .85rem; }
+.profile-page .account-settings-page .account-settings-header {
+  padding: 1.15rem;
+  border-radius: 1.1rem;
+  background: #fff;
+  box-shadow: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.profile-page .account-settings-page .account-settings-header h1 { margin: 0 0 .35rem; font-size: clamp(1.5rem, 4vw, 2.1rem); line-height: 1.2; }
+.profile-page .account-settings-page .account-settings-header span { font-weight: 400; line-height: 1.55; }
+.profile-page .account-settings-page .account-settings-panel {
+  background: #fff;
+  border-radius: 1.1rem;
+  box-shadow: none;
+  padding: 1rem;
+}
+.profile-page .account-settings-page .account-settings-panel__header {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .5rem;
+}
+.profile-page .account-settings-page .account-settings-status { max-width: 100%; font-size: .73rem; padding: .35rem .55rem; letter-spacing: .02em; }
+.profile-page .account-settings-page .account-settings-panel__header p { font-size: .7rem; letter-spacing: .09em; }
+.profile-page .account-settings-page .account-settings-profile { grid-template-columns: minmax(0, .7fr) minmax(0, 1.5fr); }
+.profile-page .account-settings-page .account-settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.profile-page .account-settings-page .account-settings-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.profile-page .account-settings-page .account-settings-grid--two > :last-child { grid-column: 1 / -1; }
+.profile-page .account-settings-page .account-settings-photo { gap: .5rem; align-content: start; }
+.profile-page .account-settings-page .account-settings-photo__preview {
+  width: 76px; height: 76px; max-width: 100%;
+  background: #e8efff; color: #1d4ed8; border: 2px solid #dbeafe; box-shadow: none;
+}
+.profile-page .account-settings-page .account-settings-photo__preview strong { font-size: 1.3rem; }
+.profile-page .account-settings-page .account-settings-photo input[type="file"] {
+  box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; min-height: 44px;
+  font-size: .85rem; overflow: hidden; text-overflow: ellipsis;
+}
+.profile-page .account-settings-page .account-settings-photo input::file-selector-button {
+  border: 1px solid #cbd5e1; background: #f1f5f9; color: #1e3a8a;
+  border-radius: 8px; min-height: 40px; padding: 0 .65rem; margin-right: .5rem; font: inherit; cursor: pointer;
+}
+.profile-page .account-settings-page :is(.account-settings-field, .account-settings-photo) > span { text-transform: none; letter-spacing: 0; font-weight: 700; font-size: .85rem; }
+.profile-page .account-settings-page .account-settings-field em { color: #b91c1c; font-style: normal; }
+.profile-page .account-settings-page .account-settings-field :is(input, select),
+.address-modal--customer .address-modal__field :is(input, select) {
+  box-sizing: border-box; display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 44px;
+  padding: .65rem .75rem; border-radius: .65rem; font: inherit; font-size: 16px;
+}
+.profile-page .account-settings-page .account-settings-field input[type="date"] { appearance: auto; -webkit-min-logical-width: 0; text-align: left; }
+.profile-page .account-settings-page .account-settings-field input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
+.profile-page .account-settings-page .account-settings-field :is(input, select):focus { border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb20; }
+.profile-page .account-settings-page .account-settings-actions { justify-content: flex-start; gap: .65rem; }
+.profile-page .account-settings-page .account-settings-button {
+  box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 44px; padding: .65rem 1rem;
+  border-radius: .65rem; background: #2563eb; box-shadow: none; line-height: 1.35; white-space: normal; font-size: .9rem;
+}
+.profile-page .account-settings-page .account-settings-button--ghost { background: #eef4f8; color: #334155; }
+.profile-page .account-settings-page .account-settings-button--danger { background: #dc2626; color: #fff; }
+.profile-page .account-settings-page .account-settings-button:disabled { opacity: .55; cursor: not-allowed; }
+.profile-page .account-settings-page .account-settings-push-panel__copy { color: #64748b; font-size: .88rem; line-height: 1.55; margin: 0 0 .7rem; }
+.profile-page .account-settings-page .account-settings-unavailable { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: .65rem; padding: .7rem; font-size: .85rem; line-height: 1.5; margin: .6rem 0; }
+.profile-page .account-settings-page :is(.account-settings-error, .account-settings-message) { font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.profile-page .account-settings-page .account-settings-actions :is(.account-settings-error, .account-settings-message) { flex-basis: 100%; }
+.profile-page .account-settings-page .account-settings-danger__text { font-size: .88rem; margin-bottom: .65rem; }
+
+.profile-page .profile-section:has(> .addresses-stack) { min-width: 0; max-width: 100%; container-type: inline-size; }
+.profile-page .addresses-stack { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.profile-page .addresses-stack :is(.addresses-summary, .addresses-summary__card, .addresses-panel, .address-grid, .address-card, .address-card__body, .address-card__heading, .addresses-toolbar, .addresses-panel__header > div) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.profile-page .addresses-stack .addresses-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.profile-page .addresses-stack .addresses-summary__card { padding: .85rem; }
+.profile-page .addresses-stack .addresses-summary__label { font-size: .73rem; line-height: 1.35; letter-spacing: .06em; }
+.profile-page .addresses-stack .addresses-summary__value { font-size: 1.55rem; line-height: 1.2; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.profile-page .addresses-stack .addresses-summary__card:last-child .addresses-summary__value { font-size: 1.15rem; }
+.profile-page .addresses-stack .addresses-summary__note { font-size: .8rem; line-height: 1.45; margin-bottom: 0; }
+.profile-page .addresses-stack .addresses-toolbar { align-items: center; gap: .6rem; flex-wrap: wrap; }
+.profile-page .addresses-stack :is(.addresses-toolbar__button, .address-card__button) { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 44px; border-radius: .65rem; padding: .65rem .85rem; line-height: 1.35; font-size: .88rem; white-space: normal; box-shadow: none; gap: .35rem; }
+.profile-page .addresses-stack .addresses-panel { padding: .85rem; box-shadow: none; }
+.profile-page .addresses-stack .addresses-panel__header { gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.profile-page .addresses-stack .address-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.profile-page .addresses-stack .address-card { grid-template-columns: minmax(0, 1fr); padding: .85rem; gap: .65rem; }
+.profile-page .addresses-stack .address-card__heading { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.profile-page .addresses-stack .address-card__heading h3 { font-size: 1.1rem; overflow-wrap: anywhere; }
+.profile-page .addresses-stack .address-card__badge { margin-top: 0; letter-spacing: 0; font-size: .72rem; background: #dbeafe; color: #1e40af; }
+.profile-page .addresses-stack .address-card__body { gap: .25rem; }
+.profile-page .addresses-stack .address-card__line { font-size: .87rem; line-height: 1.5; }
+.profile-page .addresses-stack .address-card__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.profile-page .addresses-stack .address-card__button--primary { grid-column: 1 / -1; background: #2563eb; color: white; }
+.profile-page .addresses-stack .address-card__button--danger { color: #b91c1c; }
+.profile-page .addresses-stack .address-card__button:disabled, .profile-page .addresses-stack .addresses-toolbar__button:disabled { opacity: .55; cursor: not-allowed; }
+.profile-form-support { display: none; }
+
+.profile-page .address-modal--customer {
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box; padding: 0; border: 0;
+  width: min(540px, calc(100% - 24px)); max-width: 100%; max-height: calc(100dvh - 24px);
+  border-radius: 1rem; overflow: auto; display: none; background: #fff; color: #0f172a;
+}
+.profile-page .address-modal--customer[open] { display: block; }
+.profile-page .address-modal--customer::backdrop { background: #0f172a99; }
+body:has(.address-modal--customer[open]) { overflow: hidden; }
+.profile-page .address-modal--customer .address-modal__panel {
+  width: 100%; max-width: 100%; min-width: 0; max-height: none; border-radius: inherit; box-shadow: none; overflow: visible;
+}
+.profile-page .address-modal--customer .address-modal__header { padding: .85rem 1rem; gap: .5rem; align-items: center; }
+.profile-page .address-modal--customer .address-modal__header > div { min-width: 0; overflow-wrap: anywhere; }
+.profile-page .address-modal--customer .address-modal__header p { color: #2563eb; }
+.profile-page .address-modal--customer .address-modal__header h2 { font-size: 1.15rem; }
+.profile-page .address-modal--customer .address-modal__close { width: 44px; height: 44px; }
+.profile-page .address-modal--customer .address-modal__form { min-width: 0; grid-template-columns: minmax(0, 1fr); padding: 1rem; gap: .8rem; overflow: visible; }
+.profile-page .address-modal--customer .address-modal__grid { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.profile-page .address-modal--customer .address-modal__field { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
+.profile-page .address-modal--customer .address-modal__field em { color: #b91c1c; font-style: normal; }
+.profile-page .address-modal--customer .address-modal__check { min-width: 0; font-size: .88rem; min-height: 44px; }
+.profile-page .address-modal--customer .address-modal__check input { flex: 0 0 18px; height: 18px; accent-color: #2563eb; }
+.profile-page .address-modal--customer .address-modal__actions { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: .6rem; }
+.profile-page .address-modal--customer .address-modal__button { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; border-radius: .65rem; padding: .6rem; line-height: 1.35; white-space: normal; font-size: .88rem; box-shadow: none; }
+@container (max-width: 650px) {
+  .profile-page .account-settings-page .account-settings-profile,
+  .profile-page .account-settings-page .account-settings-grid,
+  .profile-page .account-settings-page .account-settings-grid--two,
+  .profile-page .addresses-stack .address-grid { grid-template-columns: minmax(0, 1fr); }
+  .profile-page .account-settings-page .account-settings-photo { grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: .35rem .65rem; }
+  .profile-page .account-settings-page .account-settings-photo > span { grid-column: 1 / -1; }
+  .profile-page .account-settings-page .account-settings-photo__preview { grid-row: span 2; }
+  .profile-page .account-settings-page .account-settings-photo small { font-size: .78rem; }
+  .profile-page .account-settings-page .account-settings-button { width: 100%; }
+  .profile-page .account-settings-page .account-settings-actions { flex-direction: column; align-items: stretch; }
+}
+@container (max-width: 360px) {
+  .profile-page .addresses-stack .addresses-summary__card { padding: .65rem; }
+  .profile-page .addresses-stack .addresses-summary__value { font-size: 1.35rem; }
+  .profile-page .addresses-stack .addresses-summary__card:last-child .addresses-summary__value { font-size: 1rem; }
+  .profile-page .addresses-stack .addresses-summary__label { font-size: .69rem; }
+}
+@media (max-width: 767px) {
+  .profile-page .profile-layout:has(.account-settings-page, .addresses-stack) { grid-template-columns: minmax(0, 1fr); }
+  .profile-page:has(.account-settings-page, .addresses-stack) .profile-hero { overflow-wrap: anywhere; min-width: 0; }
+  .profile-page .profile-section:has(> .addresses-stack) { padding: .9rem; }
+  .profile-page .addresses-stack .addresses-toolbar { justify-content: stretch; }
+  .profile-page .addresses-stack .addresses-toolbar__button { width: 100%; }
+  .profile-form-support { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .8rem; }
+  .profile-form-support a { min-height: 44px; display: inline-flex; align-items: center; color: #1d4ed8; font-size: .85rem; font-weight: 700; }
+  body:has(.profile-page :is(.account-settings-page, .addresses-stack)) .whatsapp-widget { display: none; }
+}
+body[data-theme="dark"] .profile-page .account-settings-page { background: transparent; }
+body[data-theme="dark"] .profile-page .account-settings-page :is(.account-settings-header, .account-settings-panel) { background: #111827; border-color: #334155; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-photo__preview { background: #1e3a5f; color: #bfdbfe; border-color: #334155; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-photo input::file-selector-button { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-button--ghost { background: #1e293b; color: #e2e8f0; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-button--ghost:disabled { opacity: .55; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-unavailable { background: #422c12; border-color: #78551d; color: #fde68a; }
+body[data-theme="dark"] .profile-page .account-settings-page .account-settings-push-panel__copy { color: #cbd5e1; }
+body[data-theme="dark"] .profile-page .account-settings-page :is(.account-settings-error, .account-settings-field em),
+body[data-theme="dark"] .profile-page .address-modal--customer :is(.address-modal__error, .address-modal__field-error, em) { color: #fca5a5; }
+body[data-theme="dark"] .profile-page .addresses-stack .address-card__button--danger { color: #fca5a5; }
+body[data-theme="dark"] .profile-page .address-modal--customer { color-scheme: dark; background: #111827; color: #e2e8f0; }
+body[data-theme="dark"] .profile-page .address-modal--customer :is(.address-modal__panel, .address-modal__header) { background: #111827; color: #e2e8f0; }
+body[data-theme="dark"] .profile-page .address-modal--customer .address-modal__button--ghost { background: #1e293b; color: #e2e8f0; }
+body[data-theme="dark"] .profile-form-support a { color: #93c5fd; }
+.profile-page .account-settings-page .account-settings-unavailable ol { margin: .55rem 0; padding-left: 1.25rem; }
+.profile-page .account-settings-page .account-settings-unavailable li + li { margin-top: .35rem; }
