@@ -187,3 +187,11 @@ test("shipping fee preview uses a responsive, paginated table without changing c
   assert.match(shipment, /previewExcluded/);
   assert.match(shipment, /Confirm Update Fee/);
 });
+
+test("adjustment history counts distinct order ids and includes real delivery diagnostics", () => {
+  assert.match(server, /select\("adjustment_id,order_id,order_item_id,additional_due,credit_issued_minor,result_code"\)/);
+  assert.match(server, /notification_reason: sanitizeEmailDiagnostic\(delivery\?\.last_error \|\| intent\?\.last_error\)/);
+  assert.match(server, /processShippingFeeAdjustmentNotifications\(adjustmentId, true\)/);
+  assert.match(shipment, /feeRecoveryFeedback/);
+  assert.match(shipment, /notification_attempts/);
+});

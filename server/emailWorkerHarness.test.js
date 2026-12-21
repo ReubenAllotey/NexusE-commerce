@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { buildOrderConfirmationEmail } from "./services/orderConfirmationEmail.j
 import {
   buildShippingPaymentConfirmationEmail,
   buildShippingPaymentRequiredEmail,
+  buildShippingFeeAdjustmentEmail,
   buildShipmentUpdateEmail,
 } from "./services/shipmentNotificationEmail.js";
 import { buildAccountSetupEmail } from "./services/accountSetupEmail.js";
@@ -99,6 +101,7 @@ const functionNames = [
   "isValidQueuedEmailAddress",
   "updateClaimedEmailJob",
   "createShippingFeeAdjustmentNotificationIntent",
+  "processShippingFeeAdjustmentNotifications",
   "recoverAutomaticShippingFeeAdjustmentNotifications",
   "drainNotificationEmailQueue",
   "runNotificationEmailWorkerCycle",
@@ -108,7 +111,7 @@ const deployedFunctions = functionNames.map((name) => {
   try {
     new vm.Script(extracted);
   } catch (error) {
-    throw new Error(`Unable to parse extracted ${name}: ${error.message}`);
+    throw new Error(`Unable to parse extracted ${name}: ${error.message}`, { cause: error });
   }
   return extracted;
 }).join("\n");
@@ -158,6 +161,7 @@ function createState(overrides = {}) {
     jobs: overrides.jobs ?? [],
     queueUpdates: [],
     rpcCalls: [],
+    retryCalls: [],
     fetchCalls: [],
     fetchError: null,
     updateError: null,
@@ -186,6 +190,7 @@ function createQuery(state, table, operation = "read") {
     select() { return query; },
     eq(column, value) { filters.push([column, value]); return query; },
     in(column, values) { filters.push([column, values]); return query; },
+    is(column, value) { filters.push([column, value]); return query; },
     limit(value) { query.limitValue = value; return query; },
     order() { return query; },
     update(values) {
@@ -233,10 +238,12 @@ function createQuery(state, table, operation = "read") {
       if (table === "shipping_fee_adjustment_notification_intents") {
         const automatic = filters.find(([column]) => column === "automatic_recovery")?.[1];
         const statuses = filters.find(([column]) => column === "status")?.[1] || [];
+        const notificationIdFilter = filters.find(([column]) => column === "notification_id");
         return resolve({
           data: state.adjustmentIntents.filter((intent) =>
             (automatic === undefined || intent.automatic_recovery === automatic)
-            && (!statuses.length || statuses.includes(intent.status)),
+            && (!statuses.length || statuses.includes(intent.status))
+            && (!notificationIdFilter || (intent.notification_id ?? null) === notificationIdFilter[1]),
           ).slice(0, query.limitValue || state.adjustmentIntents.length),
           error: null,
         });
@@ -329,15 +336,17 @@ function buildHarness(state, {
     getReceiptPaymentPurpose: (payment) => payment?.payment_purpose || "order",
     sanitizeEmailDiagnostic: (value) => String(value ?? "").replace(/[\r\n]/g, "").slice(0, 200),
     logEmailProviderFailure() {},
+    requeueNotificationEmail: async (id) => { state.retryCalls.push(id); return state.retryResult || { ok: true, queued: true }; },
     buildOrderConfirmationEmail,
     buildShippingPaymentConfirmationEmail,
     buildShippingPaymentRequiredEmail,
+    buildShippingFeeAdjustmentEmail,
     buildShipmentUpdateEmail,
     buildAccountSetupEmail,
     setTimeout,
     clearTimeout,
   };
-  vm.runInNewContext(`${deployedFunctions}\nthis.api = { sendNotificationEmailForRow, buildOrderPaymentReminderEmail, drainNotificationEmailQueue, runNotificationEmailWorkerCycle };`, context, { filename: "server.js email worker harness" });
+  vm.runInNewContext(`${deployedFunctions}\nthis.api = { processShippingFeeAdjustmentNotifications, sendNotificationEmailForRow, buildOrderPaymentReminderEmail, drainNotificationEmailQueue, runNotificationEmailWorkerCycle };`, context, { filename: "server.js email worker harness" });
   return context.api;
 }
 
@@ -509,6 +518,27 @@ test("shipping payment reminder uses the persisted outstanding balance", async (
   assert.match(state.fetchCalls[0][1].body, /Shipping payment required/);
 });
 
+test("shipping fee adjustment increase sends current balance and secure payment link", async () => {
+  const state = createState({
+    orderItems: [{ order_id: "order-fictional-001", line_shipping: 1, shipping_paid_amount: 0.5, shipping_fee_status: "ready" }],
+  });
+  const { sendNotificationEmailForRow } = buildHarness(state);
+  const result = await sendNotificationEmailForRow({
+    ...genericNotification(),
+    source_type: "payment_status",
+    source_key: "shipping-fee-adjustment:adjustment-fictional:order-fictional-001",
+    order_id: state.orders[0].id,
+    title: "Shipping Fee Updated",
+    message: "Your shipping fee has increased.",
+  });
+  assert.equal(result.ok, true);
+  const payload = JSON.parse(state.fetchCalls[0][1].body);
+  assert.match(payload.textContent, /0\.50/);
+  assert.match(payload.textContent, /purpose=shipping-balance/);
+  assert.match(payload.textContent, /token=/);
+  assert.match(payload.textContent, /24 hours/);
+});
+
 test("shipment events use the branded shipment update template", async () => {
   const state = createState();
   const { sendNotificationEmailForRow } = buildHarness(state, { emailQueueEnabled: "false" });
@@ -670,6 +700,7 @@ test("email worker recovers only new automatic adjustment intents", async () => 
     adjustmentIntents: [
       { id: "intent-automatic", automatic_recovery: true, status: "pending" },
       { id: "intent-historical", automatic_recovery: false, status: "pending" },
+      { id: "intent-existing-failed", automatic_recovery: true, status: "failed", notification_id: "existing-notice" },
     ],
   });
   const { drainNotificationEmailQueue } = buildHarness(state);
@@ -679,6 +710,37 @@ test("email worker recovers only new automatic adjustment intents", async () => 
   assert.equal(result.adjustmentRecovery, 1);
   assert.deepEqual(state.rpcCalls.filter((call) => call.name === "create_shipping_fee_adjustment_notification").map((call) => call.payload.p_intent_id), ["intent-automatic"]);
   assert.equal(state.adjustmentIntents[1].status, "pending");
+  assert.equal(state.adjustmentIntents[2].status, "failed");
+});
+
+test("manual adjustment recovery requeues a failed existing notice instead of creating it again", async () => {
+  const state = createState({ adjustmentIntents: [
+    { id: "fresh", order_id: "order-one", status: "pending", notification_id: null },
+    { id: "existing", order_id: "order-two", status: "failed", notification_id: "notice-two" },
+    { id: "sent", order_id: "order-three", status: "sent", notification_id: "notice-three" },
+    { id: "review", order_id: "order-four", status: "manual_review", notification_id: "notice-four" },
+  ] });
+  const { processShippingFeeAdjustmentNotifications } = buildHarness(state);
+  const result = await processShippingFeeAdjustmentNotifications("adjustment", true);
+  assert.deepEqual(state.retryCalls, ["notice-two"]);
+  assert.deepEqual(state.rpcCalls.map((call) => call.payload.p_intent_id), ["fresh"]);
+  assert.equal(result.length, 2);
+  assert.equal(result[1].status, "queued");
+});
+
+test("adjustment recovery reports a blocked retry without creating another notice", async () => {
+  const state = createState({
+    adjustmentIntents: [{ id: "existing", order_id: "order-two", status: "failed", notification_id: "notice-two" }],
+    state: { retryResult: { ok: false, message: "This email has reached its retry limit." } },
+  });
+  const { processShippingFeeAdjustmentNotifications } = buildHarness(state);
+  const automatic = await processShippingFeeAdjustmentNotifications("adjustment");
+  assert.equal(automatic[0].status, "failed");
+  assert.equal(state.retryCalls.length, 0);
+  const manual = await processShippingFeeAdjustmentNotifications("adjustment", true);
+  assert.equal(manual[0].status, "failed");
+  assert.match(manual[0].error, /retry limit/);
+  assert.equal(state.rpcCalls.length, 0);
 });
 
 test("worker reports claim failure without exposing the database error", async () => {

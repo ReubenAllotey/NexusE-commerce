@@ -3237,7 +3237,7 @@ async function loadShippingNoticeRecipient(order) {
   return { valid, email, reason: valid ? "valid" : "missing_recipient" };
 }
 
-async function processShippingFeeAdjustmentNotifications(adjustmentId) {
+async function processShippingFeeAdjustmentNotifications(adjustmentId, retryExisting = false) {
   if (!supabaseAdmin || !adjustmentId) return [];
   const { data: intents, error } = await supabaseAdmin
     .from("shipping_fee_adjustment_notification_intents")
@@ -3248,6 +3248,24 @@ async function processShippingFeeAdjustmentNotifications(adjustmentId) {
   if (error) throw error;
   const results = [];
   for (const intent of intents || []) {
+    // A notification can already exist even though its email delivery failed.
+    // Creating the intent again is idempotent, but does not retry that email.
+    if (intent.notification_id) {
+      if (retryExisting && intent.status === "failed") {
+        const retry = await requeueNotificationEmail(intent.notification_id);
+        results.push({
+          intentId: intent.id,
+          orderId: intent.order_id,
+          status: retry.ok ? "queued" : "failed",
+          notificationId: intent.notification_id,
+          error: retry.ok ? null : sanitizeEmailDiagnostic(retry.message),
+        });
+      } else {
+        results.push({ intentId: intent.id, orderId: intent.order_id, status: intent.status,
+          notificationId: intent.notification_id, error: intent.status === "skipped" ? "Existing notice has no recoverable email delivery; review its details." : null });
+      }
+      continue;
+    }
     const { data, error: rpcError } = await createShippingFeeAdjustmentNotificationIntent(intent.id);
     const result = Array.isArray(data) ? data[0] : data;
     results.push({
@@ -3255,7 +3273,7 @@ async function processShippingFeeAdjustmentNotifications(adjustmentId) {
       orderId: intent.order_id,
       status: rpcError ? "failed" : result?.status || result?.result_code || "failed",
       notificationId: result?.notification_id || null,
-      error: rpcError?.message || null,
+      error: rpcError ? sanitizeEmailDiagnostic(rpcError.message) : null,
     });
   }
   return results;
@@ -3274,6 +3292,7 @@ async function recoverAutomaticShippingFeeAdjustmentNotifications() {
     .from("shipping_fee_adjustment_notification_intents")
     .select("id")
     .eq("automatic_recovery", true)
+    .is("notification_id", null)
     .in("status", ["pending", "failed"])
     .order("updated_at", { ascending: true })
     .limit(25);
@@ -4293,7 +4312,7 @@ async function handleAdminShippingFeeAdjustment(req, res) {
     const [productResult, administratorResult, orderResult, intentResult] = await Promise.all([
       adjustmentProductIds.length ? supabaseAdmin.from("products").select("id,name").in("id", adjustmentProductIds) : Promise.resolve({ data: [], error: null }),
       administratorIds.length ? supabaseAdmin.from("profiles").select("id,full_name,email").in("id", administratorIds) : Promise.resolve({ data: [], error: null }),
-      adjustmentIds.length ? supabaseAdmin.from("shipping_fee_adjustment_orders").select("adjustment_id,order_item_id,additional_due,credit_issued_minor,result_code").in("adjustment_id", adjustmentIds) : Promise.resolve({ data: [], error: null }),
+      adjustmentIds.length ? supabaseAdmin.from("shipping_fee_adjustment_orders").select("adjustment_id,order_id,order_item_id,additional_due,credit_issued_minor,result_code").in("adjustment_id", adjustmentIds) : Promise.resolve({ data: [], error: null }),
       adjustmentIds.length ? supabaseAdmin.from("shipping_fee_adjustment_notification_intents").select("id,adjustment_id,order_id,additional_due,credit_issued_minor,status,notification_id,last_error,attempts,updated_at").in("adjustment_id", adjustmentIds) : Promise.resolve({ data: [], error: null }),
     ]);
     if (productResult.error || administratorResult.error || orderResult.error || intentResult.error) {
@@ -4383,7 +4402,7 @@ async function handleAdminShippingFeeAdjustment(req, res) {
       orderIds.length ? supabaseAdmin.from("orders").select("id,order_number,customer_name,user_id,customer_email,guest_email").in("id", orderIds) : Promise.resolve({ data: [], error: null }),
       itemIds.length ? supabaseAdmin.from("order_items").select("id,order_id,quantity").in("id", itemIds) : Promise.resolve({ data: [], error: null }),
       (intentResult.data || []).map((intent) => intent.notification_id).filter(Boolean).length
-        ? supabaseAdmin.from("notification_email_deliveries").select("notification_id,status,sent_at").in("notification_id", (intentResult.data || []).map((intent) => intent.notification_id).filter(Boolean))
+        ? supabaseAdmin.from("notification_email_deliveries").select("notification_id,status,sent_at,last_error,attempts,max_attempts,next_attempt_at").in("notification_id", (intentResult.data || []).map((intent) => intent.notification_id).filter(Boolean))
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (ordersResult.error || itemsResult.error || deliveriesResult.error) {
@@ -4413,7 +4432,9 @@ async function handleAdminShippingFeeAdjustment(req, res) {
         quantity: item.quantity || null,
         notification_status: delivery?.status || intent?.status || "skipped",
         notification_updated_at: delivery?.sent_at || intent?.updated_at || null,
-        notification_reason: intent?.last_error || null,
+        notification_reason: sanitizeEmailDiagnostic(delivery?.last_error || intent?.last_error) || null,
+        notification_attempts: delivery?.attempts ?? null,
+        notification_max_attempts: delivery?.max_attempts ?? null,
       };
     });
     const counts = affectedOrders.reduce((summary, order) => {
@@ -4461,7 +4482,7 @@ async function handleAdminShippingFeeAdjustment(req, res) {
       return;
     }
     try {
-      const results = await processShippingFeeAdjustmentNotifications(adjustmentId);
+      const results = await processShippingFeeAdjustmentNotifications(adjustmentId, true);
       sendJson(res, 200, { ok: true, results });
     } catch (recoveryError) {
       sendJson(res, 503, { ok: false, message: "Unable to recover adjustment notifications." });
@@ -4967,10 +4988,11 @@ async function sendTransactionalEmail({ to, subject, text, html }) {
     });
 
     const permanent = statusCode >= 400 && statusCode < 500 && ![408, 409, 425, 429].includes(statusCode);
+    const safeProviderCode = /^[a-zA-Z0-9_-]{1,64}$/.test(providerCode) ? `, ${providerCode}` : "";
     return {
       ok: false,
       permanent,
-      message: permanent ? "Brevo rejected the email request." : "Brevo email delivery is temporarily unavailable.",
+      message: `${permanent ? "Brevo rejected the email request" : "Brevo email delivery is temporarily unavailable"} (HTTP ${statusCode}${safeProviderCode}).`,
     };
   } catch (error) {
     const timedOut = error?.name === "AbortError";
@@ -5821,8 +5843,7 @@ async function requeueNotificationEmail(notificationId, options = null) {
     return { ok: false, message: "Only failed notification emails can be retried." };
   }
 
-  if (Number(existing.attempts) >= Number(existing.max_attempts)
-    && /^Superseded by canonical payment notification /.test(String(existing.last_error || ""))) {
+  if (/^Superseded by canonical payment notification /.test(String(existing.last_error || ""))) {
     return { ok: false, code: "delivery_suppressed", message: "This notification delivery was permanently suppressed." };
   }
 
