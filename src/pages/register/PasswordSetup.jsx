@@ -1,55 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { supabase } from "../../lib/supabaseClient";
+import { createPasswordRecoveryClient, supabase } from "../../lib/supabaseClient";
 import { completeGuestActivation } from "../../lib/guestActivation";
 import { assertCustomerWritesEnabled } from "../../lib/databaseResetMode";
 
-const INVALID_RESET_MESSAGE =
-  "This password reset link is invalid or has expired. Please request a new one.";
-
-let recoveryRequest;
-
-function restoreRecoverySession() {
-  if (recoveryRequest) return recoveryRequest;
-  recoveryRequest = (async () => {
-    const url = new URL(window.location.href);
-    const hash = new URLSearchParams(url.hash.slice(1));
-    const code = url.searchParams.get("code");
-    const tokenHash = url.searchParams.get("token_hash");
-    const accessToken = hash.get("access_token");
-    const refreshToken = hash.get("refresh_token");
-    const hasError = url.searchParams.has("error") || hash.has("error");
-    const hasRecoveryPayload = Boolean(code || tokenHash || accessToken || refreshToken || hasError);
-    if (hasRecoveryPayload) {
-      window.history.replaceState({}, document.title, "/account/set-password");
-    }
-    if (hasError) throw new Error(INVALID_RESET_MESSAGE);
-    let result;
-    if (code) {
-      result = await supabase.auth.exchangeCodeForSession(code);
-    } else if (accessToken && refreshToken && hash.get("type") === "recovery") {
-      result = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-    } else if (tokenHash && url.searchParams.get("type") === "recovery") {
-      result = await supabase.auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
-    } else {
-      throw new Error(INVALID_RESET_MESSAGE);
-    }
-    if (result.error || !result.data?.session) throw result.error || new Error(INVALID_RESET_MESSAGE);
-    const session = result.data.session;
-    const verified = await supabase.auth.getUser(session.access_token);
-    if (verified.error || verified.data?.user?.id !== session.user.id) {
-      throw verified.error || new Error(INVALID_RESET_MESSAGE);
-    }
-    return session;
-  })();
-  return recoveryRequest;
-}
+import { INVALID_RESET_MESSAGE, requirePasswordRecoverySession, restorePasswordRecoverySession } from "./passwordRecoverySession";
 
 function PasswordSetup() {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(true);
   const [sessionEmail, setSessionEmail] = useState("");
   const recoveryUserId = useRef("");
+  const recoveryClientRef = useRef(null);
+  const recoveryRequestRef = useRef(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     newPassword: "",
@@ -62,7 +25,16 @@ function PasswordSetup() {
 
   useEffect(() => {
     let isMounted = true;
-    void restoreRecoverySession().then((session) => {
+    if (!recoveryRequestRef.current) {
+      recoveryClientRef.current = createPasswordRecoveryClient();
+      recoveryRequestRef.current = restorePasswordRecoverySession({
+        url: new URL(window.location.href),
+        client: recoveryClientRef.current,
+        exchangeClient: supabase,
+        clearUrl: () => window.history.replaceState({}, document.title, "/account/set-password"),
+      });
+    }
+    void recoveryRequestRef.current.then((session) => {
       if (!isMounted) return;
       recoveryUserId.current = session.user.id;
       setSessionEmail(session.user.email ?? "");
@@ -111,18 +83,13 @@ function PasswordSetup() {
 
     let stage = "session";
     try {
-      const { data: currentSession, error: sessionError } = await supabase.auth.getSession();
-      const token = currentSession?.session?.access_token;
-
-      if (sessionError || !token || currentSession.session.user.id !== recoveryUserId.current) {
-        throw new Error(INVALID_RESET_MESSAGE);
-      }
-
       if (!authPasswordUpdatedRef.current) {
+        if (!recoveryClientRef.current) throw new Error(INVALID_RESET_MESSAGE);
+        await requirePasswordRecoverySession(recoveryClientRef.current, recoveryUserId.current);
         stage = "maintenance";
         await assertCustomerWritesEnabled();
         stage = "password";
-        const { error: updateError } = await supabase.auth.updateUser({
+        const { error: updateError } = await recoveryClientRef.current.auth.updateUser({
           password: newPassword,
         });
 
@@ -159,7 +126,12 @@ function PasswordSetup() {
       const code = String(setupError?.code || "");
       if (["weak_password", "validation_failed"].includes(code)) {
         setError("Choose a stronger password that meets the account password requirements.");
+      } else if (stage === "activation" && authPasswordUpdatedRef.current) {
+        setError("Your password may have been updated. Sign in using your new password to finish account setup. " + (errorMessage.startsWith("Password sign-in succeeded, but guest activation failed") ? errorMessage : ""));
+      } else if (setupError instanceof TypeError || setupError?.name === "AuthRetryableFetchError" || /failed to fetch/i.test(errorMessage)) {
+        setError(stage === "session" ? "We could not verify your recovery session because of a network error. Please try again." : "Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else if (["session_not_found", "otp_expired", "refresh_token_not_found", "bad_jwt"].includes(code) || stage === "session") {
+        setSessionReady(false);
         setError(INVALID_RESET_MESSAGE);
       } else if (code === "reauthentication_needed" || code === "reauthentication_not_valid") {
         setError("Your recovery session needs reauthentication. Request a fresh password reset link and open it before saving.");
@@ -167,9 +139,7 @@ function PasswordSetup() {
         setError("Password changes are temporarily unavailable. Please try again shortly.");
       } else if (/different from the old password/i.test(errorMessage)) {
         setError("Choose a new password that is different from your previous password.");
-      } else if (stage === "activation" && authPasswordUpdatedRef.current) {
-        setError("Your password may have been updated. Sign in using your new password to finish account setup. " + (errorMessage.startsWith("Password sign-in succeeded, but guest activation failed") ? errorMessage : ""));
-      } else if (authPasswordUpdatedRef.current || setupError instanceof TypeError || /failed to fetch/i.test(errorMessage)) {
+      } else if (authPasswordUpdatedRef.current) {
         setError("Your password may have been updated, but account setup could not be confirmed. Please try again.");
       } else {
         setError("Unable to finish password setup right now. Please try again. (Password update: " + (/^[a-z_]{1,60}$/.test(code) ? code : (Number.isInteger(setupError?.status) ? String(setupError.status) : "unknown")) + ").");
@@ -197,7 +167,7 @@ function PasswordSetup() {
         ) : null}
 
         {message ? <div className="auth-card__notice">{message}</div> : null}
-        {error ? <p className="auth-form__error">{error}</p> : null}
+        {error ? <p className="auth-form__error" role="alert">{error}</p> : null}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label>
@@ -209,7 +179,7 @@ function PasswordSetup() {
               value={passwordForm.newPassword}
               onChange={handleChange}
               autoComplete="new-password"
-              disabled={isLoading || isSubmitting}
+              disabled={isLoading || isSubmitting || !sessionReady}
             />
           </label>
           <label>
@@ -221,7 +191,7 @@ function PasswordSetup() {
               value={passwordForm.confirmPassword}
               onChange={handleChange}
               autoComplete="new-password"
-              disabled={isLoading || isSubmitting}
+              disabled={isLoading || isSubmitting || !sessionReady}
             />
           </label>
 

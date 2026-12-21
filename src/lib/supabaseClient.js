@@ -195,3 +195,18 @@ export const supabase = hasSupabaseConfig
       },
     })
   : createMissingSupabaseClient();
+
+// Recovery must not share a persisted session with the storefront or another
+// browser tab. Keep its credentials in this client's memory until the user
+// explicitly signs in using the newly saved password.
+export function createPasswordRecoveryClient() {
+  if (!hasSupabaseConfig) return createMissingSupabaseClient();
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      storageKey: "nexus-password-recovery",
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}

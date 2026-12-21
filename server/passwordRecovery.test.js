@@ -8,6 +8,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const login = fs.readFileSync(path.join(root, "src", "pages", "register", "login.jsx"), "utf8");
 const recovery = fs.readFileSync(path.join(root, "src", "pages", "register", "ForgotPassword.jsx"), "utf8");
 const setup = fs.readFileSync(path.join(root, "src", "pages", "register", "PasswordSetup.jsx"), "utf8");
+const recoverySession = fs.readFileSync(path.join(root, "src", "pages", "register", "passwordRecoverySession.js"), "utf8");
+const supabaseClient = fs.readFileSync(path.join(root, "src", "lib", "supabaseClient.js"), "utf8");
 const accountSettings = fs.readFileSync(path.join(root, "src", "pages", "Profile", "AccountSettings.jsx"), "utf8");
 const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
@@ -31,11 +33,20 @@ test("forgot-password validates input, throttles resend requests, and avoids tok
 });
 
 test("the existing password setup page still handles recovery payloads securely", () => {
-  assert.match(setup, /exchangeCodeForSession/);
-  assert.match(setup, /verifyOtp\([\s\S]*type: "recovery"/);
-  assert.match(setup, /supabase\.auth\.updateUser\([\s\S]*password: newPassword/);
+  assert.match(recoverySession, /exchangeCodeForSession/);
+  assert.match(recoverySession, /verifyOtp\([\s\S]*type: "recovery"/);
+  assert.match(setup, /recoveryClientRef\.current\.auth\.updateUser\([\s\S]*password: newPassword/);
   assert.match(setup, /INVALID_RESET_MESSAGE/);
-  assert.match(setup, /if \(hasRecoveryPayload\) \{[\s\S]*history\.replaceState/);
+  assert.match(recoverySession, /if \(hasRecoveryPayload\) clearUrl\(\)/);
+  assert.match(setup, /history\.replaceState/);
+});
+
+test("password recovery uses an isolated memory-only client and fresh mount state", () => {
+  assert.match(supabaseClient, /createPasswordRecoveryClient\(\)[\s\S]*persistSession: false,[\s\S]*autoRefreshToken: false,[\s\S]*detectSessionInUrl: false/);
+  assert.match(setup, /recoveryRequestRef = useRef\(null\)/);
+  assert.match(setup, /requirePasswordRecoverySession\(recoveryClientRef\.current, recoveryUserId\.current\)/);
+  assert.doesNotMatch(setup, /supabase\.auth\.updateUser/);
+  assert.match(setup, /supabase\.auth\.signInWithPassword/);
 });
 
 test("password cleanup is idempotent for normal recovery and guarded for guest activation", () => {
