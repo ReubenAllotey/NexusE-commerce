@@ -45,7 +45,7 @@ test("database reserves coupon before consuming credit and uses persisted payabl
 test("successful linked coupon or credit checkout settles both orders and reports allocated cash", () => {
   const server = readFileSync(new URL("../server.js", import.meta.url), "utf8");
   assert.match(server, /discountedGroup = orderRows.some\(order=>order.coupon_redemption_id \|\| Number\(order.order_credit_applied\)>0\)/);
-  assert.match(server, /discountedGroupPaid = discountedGroup && groupPaidMinor>=groupDueMinor/);
+  assert.match(server, /discountedGroupPaid = \(discountedGroup \|\| guestGroup\) && groupPaidMinor>=groupDueMinor/);
   assert.match(server, /!discountedGroupPaid && orderAmountDue > verifiedOrderPayments/);
   assert.match(server, /discountGroups.get\(order.checkout_group_id\)/);
   assert.match(server, /orderPaymentStatus === "paid" && order.shipping_payment_mode === "pay_now"/);

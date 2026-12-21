@@ -41,6 +41,7 @@ import {
 import {
   addCartLine,
   clearCartState,
+  removePurchasedGuestCartLines,
   clearGuestCartDraft,
   clearGuestWishlistDraft,
   loadCartState,
@@ -798,6 +799,7 @@ function AppShell({
               ordersLoading={ordersLoading}
               ordersError={ordersError}
               authUser={authUser}
+              authReady={authReady}
               siteBanner={siteBanner}
               onUpdateOrder={onUpdateOrder}
               onClearCart={onClearCart}
@@ -845,6 +847,7 @@ function AppShell({
               ordersLoading={ordersLoading}
               ordersError={ordersError}
               authUser={authUser}
+              authReady={authReady}
               siteBanner={siteBanner}
               onUpdateOrder={onUpdateOrder}
               onClearCart={onClearCart}
@@ -1161,7 +1164,18 @@ function App() {
           return;
         }
 
-        const mappedProfile = mapProfileToAuthUser(profile, session.user);
+        let currentProfile = profile;
+        if (profile.role === "customer" && profile.status === "active") {
+          try {
+            const {error:claimError} = await supabase.rpc("claim_paid_guest_orders");
+            if (!claimError && !profile.phone_number) {
+              const refreshed = await supabase.from("profiles").select("phone_number").eq("id",session.user.id).maybeSingle();
+              if (!refreshed.error && refreshed.data) currentProfile = {...profile,...refreshed.data};
+            }
+          } catch (claimError) { console.warn("Guest order claim deferred:",claimError?.message); }
+        }
+        if (!isMounted || requestId !== authRequestIdRef.current) return;
+        const mappedProfile = mapProfileToAuthUser(currentProfile, session.user);
         setAuthUser(mappedProfile);
         saveSessionUser(mappedProfile);
 
@@ -1733,8 +1747,13 @@ function App() {
     return result;
   };
 
-  const handleClearCart = () => {
+  const handleClearCart = (options) => {
     const syncCartClear = async () => {
+      if (options?.guestCheckout) {
+        const result = removePurchasedGuestCartLines({...options,products:liveProducts});
+        if (!authUser) setCartItems(result.items ?? []);
+        return result;
+      }
       const result = await clearCartState({ products: liveProducts });
 
       if (result.ok) {
@@ -1746,7 +1765,7 @@ function App() {
       setCartError(result.message || "Unable to clear the cart.");
     };
 
-    void syncCartClear();
+    return syncCartClear();
   };
 
   const handleUpdateOrder = (orderId, updates = {}) => {

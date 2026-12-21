@@ -23,8 +23,8 @@ test("shipping payment reminder is branded, item-payment separate, and escaped",
   assert.match(email.html, /\/payment\?purpose=shipping-balance&amp;orderId=fictional-order/);
   assert.match(email.text, /Pay Shipping Balance Now/);
   assert.match(email.html, /Pay Shipping Balance Now/);
-  assert.match(email.text, /valid for 48 hours/i);
-  assert.match(email.html, /valid for 48 hours/i);
+  assert.match(email.text, /valid for 24 hours/i);
+  assert.match(email.html, /valid for 24 hours/i);
   assert.match(email.html, /&lt;Phone&gt; \(Qty 2\)/);
   assert.doesNotMatch(email.html, /Paystack/);
 });
@@ -88,7 +88,7 @@ test("shipping adjustment email includes financial context and a fresh-payment a
   assert.match(email.subject, /Shipping Fee Increased/);
   assert.match(email.text, /Amount already paid/);
   assert.match(email.text, /Pay Shipping Balance/);
-  assert.match(email.html, /valid for 48 hours/);
+  assert.match(email.html, /valid for 24 hours/);
 });
 
 test("shipping adjustment credit email does not request payment", () => {
@@ -100,7 +100,7 @@ test("shipping adjustment credit email does not request payment", () => {
     appUrl: "https://example.invalid",
   });
   assert.match(email.subject, /Shipping Credit Added/);
-  assert.match(email.text, /deducted automatically from the next eligible shipping fee/);
+  assert.match(email.text, /deducted automatically from the next eligible order total/);
   assert.doesNotMatch(email.text, /Pay Shipping Balance:/);
   assert.doesNotMatch(email.html, /Pay Shipping Balance<\/a>/);
 });

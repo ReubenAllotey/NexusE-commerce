@@ -442,7 +442,7 @@ test("browser verification uses the same post-payment provisioning entry point",
   assert.ok(start >= 0 && end > start);
   assert.match(
     serverSource.slice(start, end),
-    /provisionGuestAccountAfterVerifiedPayment\(\s*guestEmail,\s*guestName,\s*normalizeGuestPhone\(/,
+    /reconcileGuestAccountSetupForOrder\(paymentRow\.order_id\)/,
   );
 });
 
@@ -708,4 +708,15 @@ test("harness makes no external network calls", async () => {
     globalThis.fetch = originalFetch;
   }
   assert.deepEqual(networkCalls, []);
+});
+
+test("a delayed non-success webhook cannot downgrade a verified guest payment", async () => {
+  const state = createHarnessState();
+  const webhook = buildWebhookModule(state);
+  const successful = await invokeWebhook(webhook,state,successfulEvent("ref-fictional-001"));
+  assert.equal(successful.statusCode,200);
+  const delayed = await invokeWebhook(webhook,state,{event:"charge.failed",data:{reference:"ref-fictional-001",status:"failed"}});
+  assert.equal(delayed.statusCode,200);
+  assert.equal(state.payments[0].status,"successful");
+  assert.equal(state.notifications.filter(n=>n.source_type==="payment_status").length,1);
 });

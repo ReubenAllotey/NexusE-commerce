@@ -34,18 +34,53 @@ async function requestJson(url, options = {}) {
   return body;
 }
 
-export function initializePaystackCheckout(payload, { accessToken = "" } = {}) {
+// Keep a random attempt key for identical checkout inputs across refreshes and tabs.
+async function getGuestCheckoutAttemptKey(payload) {
+  // A changed payment method or coupon must not silently create a competing
+  // charge for the same guest/cart while the earlier attempt is unresolved.
+  const identity = {email:String(payload.guestCheckoutEmail ?? "").trim().toLowerCase(),
+    cartRows:payload.cartRows};
+  const bytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(identity)));
+  const fingerprint = Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+  const storageKey = `nexus-guest-attempt:${fingerprint}`;
+  const reserve = () => {
+    const key = localStorage.getItem(storageKey) || crypto.randomUUID();
+    localStorage.setItem(storageKey,key);
+    return {key,storageKey};
+  };
+  // Browsers supporting Web Locks also serialize the first click across tabs.
+  return globalThis.navigator?.locks ? navigator.locks.request(storageKey,reserve) : reserve();
+}
+
+export function clearGuestCheckoutAttempt(storageKey) {
+  if (typeof storageKey === "string" && /^nexus-guest-attempt:[0-9a-f]{64}$/.test(storageKey)) {
+    localStorage.removeItem(storageKey);
+  }
+}
+
+export async function initializePaystackCheckout(payload, { accessToken = "" } = {}) {
   const requestPayload = payload?.guestCheckout && Array.isArray(payload.cartRows)
     ? { ...payload, cartRows: compactGuestCheckoutRows(payload.cartRows) }
     : payload;
-  return requestJson("/api/paystack/initialize", {
+  const attempt = requestPayload?.guestCheckout ? await getGuestCheckoutAttemptKey(requestPayload) : null;
+  const result = await requestJson("/api/paystack/initialize", {
     method: "POST",
     headers: accessToken
       ? {
           Authorization: `Bearer ${accessToken}`,
         }
       : undefined,
-    body: JSON.stringify(requestPayload ?? {}),
+    body: JSON.stringify(attempt ? {...requestPayload,guestCheckoutAttemptKey:attempt.key} : requestPayload ?? {}),
+  });
+  return attempt ? {...result,guestAttemptStorageKey:attempt.storageKey} : result;
+}
+
+export async function resumeGuestCheckout(reference,storageKey) {
+  const key = /^nexus-guest-attempt:[0-9a-f]{64}$/.test(String(storageKey)) ? localStorage.getItem(storageKey) : null;
+  if (!key) throw new Error("The original checkout session is not available. Use your account or contact support.");
+  return requestJson("/api/paystack/guest-resume",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({reference,guestCheckoutAttemptKey:key}),
   });
 }
 

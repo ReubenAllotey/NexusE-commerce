@@ -32,6 +32,8 @@ import {
 } from "./paymentStorage";
 import {
   initializePaystackCheckout,
+  clearGuestCheckoutAttempt,
+  resumeGuestCheckout,
   loadOrderBalancePaymentContext,
   loadShippingBalancePaymentContext,
   verifyPaystackTransaction,
@@ -862,12 +864,12 @@ function PaymentCheckout({
         const guestCheckoutId = clean(guestCheckout?.id || initResponse?.guestCheckoutId || `guest-${Date.now()}`);
         authoritativeAmount = Number(guestCheckout?.amountDueNow) || Number(paystackData.amount ?? 0) / 100 || summaryTotal;
 
-        if (!paymentReference || !authorizationUrl) {
+        if (!paymentReference) {
           throw new Error("Paystack did not return a valid checkout link.");
         }
 
         pendingOrder = {
-          id: guestCheckoutId,
+          id: guestCheckout?.orderId || guestCheckoutId,
           orderNumber: clean(guestCheckout?.orderNumber) || `GUEST-${Date.now()}`,
           customerId: "guest",
           customerName: checkoutCustomerName,
@@ -887,6 +889,7 @@ function PaymentCheckout({
           {
             id: session?.id ?? `session-${Date.now()}`,
             guestCheckout: true,
+            guestAttemptStorageKey: initResponse?.guestAttemptStorageKey,
             guestCheckoutId,
             orderId: pendingOrder.id,
             orderNumber: pendingOrder.orderNumber,
@@ -918,7 +921,8 @@ function PaymentCheckout({
           checkoutOwnerKey,
         );
 
-        window.location.assign(authorizationUrl);
+        if (authorizationUrl) window.location.assign(authorizationUrl);
+        else navigate(`/payment/callback?reference=${encodeURIComponent(paymentReference)}`, {replace:true});
         return;
       }
 
@@ -1590,16 +1594,18 @@ function PaymentStatusPage({
     [orders, reference, session?.orderId, session?.orderNumber],
   );
 
-  const [resolvedVariant, setResolvedVariant] = useState(variant === "failed" ? "failed" : "pending");
+  const [resolvedVariant, setResolvedVariant] = useState(variant === "failed" && !reference ? "failed" : "pending");
   const [verificationState, setVerificationState] = useState("idle");
   const [verificationError, setVerificationError] = useState("");
   const [guestCredentials, setGuestCredentials] = useState(null);
   const [guestMessage, setGuestMessage] = useState("");
+  const [accountSetupPending,setAccountSetupPending] = useState(false);
   const [receiptRecord, setReceiptRecord] = useState(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState("");
   const [verifiedOrderStatus, setVerifiedOrderStatus] = useState("");
   const [shippingReceiptToken, setShippingReceiptToken] = useState(() => clean(session?.shippingReceiptToken));
+  const [renewedGuestAccessToken,setRenewedGuestAccessToken] = useState("");
 
   const amount = receiptRecord?.amountPaid
     ?? (paymentPurpose === "shipping-balance"
@@ -1624,7 +1630,7 @@ function PaymentStatusPage({
   }, []);
 
   useEffect(() => {
-    const guestAccessToken = paymentPurpose === "shipping-balance" ? "" : clean(session?.guestAccessToken);
+    const guestAccessToken = paymentPurpose === "shipping-balance" ? "" : clean(renewedGuestAccessToken || session?.guestAccessToken);
     const activeShippingReceiptToken = paymentPurpose === "shipping-balance"
       ? clean(shippingReceiptToken || session?.shippingReceiptToken)
       : "";
@@ -1666,7 +1672,7 @@ function PaymentStatusPage({
     return () => {
       isMounted = false;
     };
-  }, [authReady, authUser?.id, paymentPurpose, reference, callbackPaymentToken, session?.guestAccessToken, session?.shippingPaymentToken, session?.shippingReceiptToken, shippingReceiptToken, verificationState]);
+  }, [authReady, authUser?.id, paymentPurpose, reference, callbackPaymentToken, session?.guestAccessToken, renewedGuestAccessToken, session?.shippingPaymentToken, session?.shippingReceiptToken, shippingReceiptToken, verificationState]);
 
   async function verifyPayment() {
     if (!reference) {
@@ -1684,14 +1690,27 @@ function PaymentStatusPage({
     try {
       setVerificationError("");
       setVerificationState("loading");
-      const result = await verifyPaystackTransaction(reference, {
+      const options = {
         accessToken: tokenResult.accessToken,
-        guestAccessToken: session?.guestAccessToken,
+        guestAccessToken: renewedGuestAccessToken || session?.guestAccessToken,
         paymentReminderToken: callbackPaymentToken || session?.paymentReminderToken,
         shippingPaymentToken: paymentPurpose === "shipping-balance"
           ? callbackPaymentToken || session?.shippingPaymentToken
           : "",
-      });
+      };
+      let result;
+      try {
+        result = await verifyPaystackTransaction(reference,options);
+      } catch (error) {
+        if (error.status !== 401 || !session?.guestCheckout || !session?.guestAttemptStorageKey) throw error;
+        const resumed = await resumeGuestCheckout(reference,session.guestAttemptStorageKey);
+        options.guestAccessToken = clean(resumed.guestCheckout?.accessToken);
+        setRenewedGuestAccessToken(options.guestAccessToken);
+        if (session?.paymentReference === reference) {
+          savePaymentSession({...session,guestAccessToken:options.guestAccessToken},checkoutOwnerKey);
+        }
+        result = await verifyPaystackTransaction(reference,options);
+      }
       const paystackData = result?.data ?? {};
       const normalizedStatus = clean(paystackData.status).toLowerCase();
       const serverOrder = result?.order ?? null;
@@ -1700,6 +1719,7 @@ function PaymentStatusPage({
       const existingGuestAccount = Boolean(result?.existingAccount);
       const guestEmailFromServer = clean(result?.email || serverOrder?.customerEmail || activeOrder?.customerEmail || session?.customerEmail);
       const guestInstructions = clean(result?.instructions || result?.guestMessage || "");
+      setAccountSetupPending(Boolean(result?.accountSetupPending || result?.confirmationQueued === false));
 
       if (serverOrder && typeof onUpdateOrder === "function") {
         onUpdateOrder(serverOrder.id, serverOrder);
@@ -1709,8 +1729,14 @@ function PaymentStatusPage({
       }
 
       if (normalizedStatus === "success") {
-        if (paymentPurpose !== "shipping-balance") {
-          onClearCart();
+        if (paymentPurpose === "order" && session?.paymentReference === reference && session?.status !== "successful") {
+          if (session?.guestCheckout) {
+            try {
+              await onClearCart({ purchasedRows: session.cartRows ?? [], guestCheckout: true, reference });
+              clearGuestCheckoutAttempt(session.guestAttemptStorageKey);
+            } catch (error) { console.warn("Local guest cart cleanup deferred:",error?.message); }
+          }
+          // Signed-in checkout already persists and removes its selected cart rows atomically.
           clearCheckoutDraft(checkoutOwnerKey);
         }
 
@@ -1734,6 +1760,7 @@ function PaymentStatusPage({
         savePaymentSession(
           {
             ...(session ?? {}),
+            guestAccessToken: options.guestAccessToken,
             orderId: serverOrder?.id ?? activeOrder?.id ?? session?.orderId,
             orderNumber: serverOrder?.orderNumber ?? activeOrder?.orderNumber ?? session?.orderNumber,
             paymentReference: paymentReference || serverPayment?.paymentReference || session?.paymentReference,
@@ -1785,10 +1812,11 @@ function PaymentStatusPage({
         return;
       }
 
-      if (PAYSTACK_PENDING_STATUSES.has(normalizedStatus)) {
+      if (PAYSTACK_PENDING_STATUSES.has(normalizedStatus) || !["failed","abandoned","reversed","cancelled","canceled"].includes(normalizedStatus)) {
         savePaymentSession(
           {
             ...(session ?? {}),
+            guestAccessToken: options.guestAccessToken,
             orderId: serverOrder?.id ?? activeOrder?.id ?? session?.orderId,
             orderNumber: serverOrder?.orderNumber ?? activeOrder?.orderNumber ?? session?.orderNumber,
             paymentReference: paymentReference || serverPayment?.paymentReference || session?.paymentReference,
@@ -1807,6 +1835,7 @@ function PaymentStatusPage({
       savePaymentSession(
         {
           ...(session ?? {}),
+            guestAccessToken: options.guestAccessToken,
           orderId: serverOrder?.id ?? activeOrder?.id ?? session?.orderId,
             orderNumber: serverOrder?.orderNumber ?? activeOrder?.orderNumber ?? session?.orderNumber,
             paymentReference: paymentReference || serverPayment?.paymentReference || session?.paymentReference,
@@ -1848,7 +1877,7 @@ function PaymentStatusPage({
   }
 
   useEffect(() => {
-    if (!authReady || !reference || variant === "failed") {
+    if (!authReady || !reference) {
       return undefined;
     }
 
@@ -1943,7 +1972,7 @@ function PaymentStatusPage({
             ? clean(shippingReceiptToken || session?.shippingReceiptToken)
         : "";
       const tokenResult = authUser?.id ? await getAccessToken() : { ok: true, accessToken: "" };
-          if (!tokenResult.ok && !session?.guestAccessToken && !activeShippingReceiptToken) {
+          if (!tokenResult.ok && !(renewedGuestAccessToken || session?.guestAccessToken) && !activeShippingReceiptToken) {
         throw new Error("Please sign in again to download your receipt.");
       }
       const accessToken = tokenResult.accessToken;
@@ -1951,8 +1980,8 @@ function PaymentStatusPage({
         headers: {
           Accept: "application/pdf",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          ...(paymentPurpose !== "shipping-balance" && session?.guestAccessToken
-            ? { "X-Guest-Checkout-Token": session.guestAccessToken }
+          ...(paymentPurpose !== "shipping-balance" && (renewedGuestAccessToken || session?.guestAccessToken)
+            ? { "X-Guest-Checkout-Token": renewedGuestAccessToken || session.guestAccessToken }
             : {}),
           ...(activeShippingReceiptToken
             ? { "X-Shipping-Receipt-Token": activeShippingReceiptToken }
@@ -2012,6 +2041,20 @@ function PaymentStatusPage({
   };
 
   const handleRetry = () => {
+    if (reference && verificationState !== "failed") {
+      void verifyPayment();
+      return;
+    }
+    // A verified failed attempt may be retried with its existing authorization;
+    // never rotate an unresolved guest reference.
+    if (session?.guestCheckout && session?.paystackAuthorizationUrl) {
+      window.location.assign(session.paystackAuthorizationUrl);
+      return;
+    }
+    if (session?.guestCheckout && reference) {
+      void verifyPayment();
+      return;
+    }
     clearPaymentSession(checkoutOwnerKey);
     navigate("/payment", { replace: true });
   };
@@ -2083,10 +2126,13 @@ function PaymentStatusPage({
         {verificationError ? <p className="payment-error">{verificationError}</p> : null}
 
         {guestMessage ? <p className="payment-status-card__message">{guestMessage}</p> : null}
+        {displayVariant === "success" && accountSetupPending ? (
+          <button type="button" className="payment-button payment-button--ghost" onClick={verifyPayment} disabled={verificationState === "loading"}>Retry account and email setup</button>
+        ) : null}
 
         {displayVariant === "success" && guestCredentials ? (
           <section className="payment-guest-card" aria-label="Guest account details">
-            <p className="payment-guest-card__eyebrow">Guest account created</p>
+            <p className="payment-guest-card__eyebrow">Account access</p>
             <h2>Your order is ready to track</h2>
             <div className="payment-guest-card__grid">
               <div>
@@ -2100,8 +2146,9 @@ function PaymentStatusPage({
             </p>
             <div className="payment-guest-card__actions">
               <button type="button" className="payment-button payment-button--primary" onClick={handleGuestNext}>
-                Next
+                Sign in
               </button>
+              <Link to="/register/forgot-password" className="payment-button payment-button--ghost">Request a password setup or reset link</Link>
             </div>
           </section>
         ) : displayVariant === "success" && guestMessage ? (
@@ -2113,6 +2160,7 @@ function PaymentStatusPage({
               <button type="button" className="payment-button payment-button--primary" onClick={handleGuestNext}>
                 Sign in
               </button>
+              <Link to="/register/forgot-password" className="payment-button payment-button--ghost">Request a password setup or reset link</Link>
             </div>
           </section>
         ) : null}
@@ -2145,11 +2193,11 @@ function PaymentStatusPage({
         {displayVariant === "failed" ? (
           <div className="payment-status-card__actions">
             <button type="button" className="payment-button payment-button--primary" onClick={handleRetry}>
-              Try Again
+              {session?.guestCheckout ? "Resume existing payment" : "Try Again"}
             </button>
-            <button type="button" className="payment-button payment-button--ghost" onClick={handleRetry}>
+            {!session?.guestCheckout ? <button type="button" className="payment-button payment-button--ghost" onClick={handleRetry}>
               Choose Another Method
-            </button>
+            </button> : null}
             <Link to="/contact" className="payment-button payment-button--ghost">
               Contact Support
             </Link>

@@ -327,7 +327,7 @@ test("order finalization calculates partial balances from successful order payme
   assert.match(serverSource, /payment_purpose, status, amount/);
   assert.match(serverSource, /payment\.payment_purpose\)\.toLowerCase\(\) !== "order"/);
   assert.match(serverSource, /orderAmountDue > verifiedOrderPayments \+ 0\.000001/);
-  assert.match(serverSource, /const orderPaymentStatus = normalizedStatus === "paid"/);
+  assert.match(serverSource, /const orderPaymentStatus = normalizePaymentStatus\(order.payment_status\) === "successful" \? "paid" : normalizedStatus === "paid"/);
   assert.match(serverSource, /payment_status: orderPaymentStatus \|\| "paid"/);
 });
 
@@ -353,7 +353,7 @@ test("the success route does not claim payment success before backend verificati
   const verifyStart = paymentSource.indexOf("async function verifyPayment", statusStart);
   const statusSource = paymentSource.slice(statusStart, verifyStart);
 
-  assert.match(statusSource, /useState\(variant === "failed" \? "failed" : "pending"\)/);
+  assert.match(statusSource, /useState\(variant === "failed" && !reference \? "failed" : "pending"\)/);
   assert.doesNotMatch(statusSource, /session\?\.status === "successful" && variant === "success"/);
   assert.doesNotMatch(statusSource, /setResolvedVariant\(variant\)/);
   assert.match(paymentSource, /setResolvedVariant\("success"\)/);

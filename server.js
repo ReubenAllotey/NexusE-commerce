@@ -1247,9 +1247,8 @@ function getVerifiedGuestAccountId(orderEmail, guestAccount = null) {
   const profile = guestAccount?.profile;
   const isSystemGuestAccount = Boolean(
     guestAccount?.created
-      || profile?.account_type === "guest"
-      || metadata.account_type === "guest"
-      || metadata.must_change_password === true,
+      || (metadata.account_type === "guest"
+        && (profile?.must_change_password === true || (profile?.must_change_password == null && metadata.must_change_password === true))),
   );
 
   if (!userId || !isSystemGuestAccount || !isValidQueuedEmailAddress(expectedEmail) || authEmail !== expectedEmail) {
@@ -2735,22 +2734,21 @@ async function createPendingPaymentRecord({
   return data;
 }
 
-async function updatePaymentRow(paymentId, values = {}) {
+async function updatePaymentRow(paymentId, values = {}, preserveSuccessful = false) {
   const safeValues = Object.fromEntries(
     Object.entries(values ?? {}).filter(([, value]) => value !== undefined),
   );
-
-  const { data, error } = await supabaseAdmin
-    .from("payments")
-    .update(safeValues)
-    .eq("id", paymentId)
-    .select("id, order_id, user_id, payment_purpose, provider_reference, status, amount, currency, amount_minor, authorization_url, access_code, paid_at, created_at, updated_at")
-    .single();
-
-  if (error) {
-    throw error;
+  const fields = "id, order_id, user_id, payment_purpose, provider_reference, status, amount, currency, amount_minor, authorization_url, access_code, paid_at, created_at, updated_at";
+  let query = supabaseAdmin.from("payments").update(safeValues).eq("id",paymentId);
+  if (preserveSuccessful && safeValues.status !== "successful") query = query.neq("status","successful");
+  const {data,error} = await query.select(fields).maybeSingle();
+  if (error) throw error;
+  if (!data && preserveSuccessful) {
+    const existing = await supabaseAdmin.from("payments").select(fields).eq("id",paymentId).single();
+    if (existing.error) throw existing.error;
+    return existing.data;
   }
-
+  if (!data) throw new Error("The payment record could not be updated.");
   return data;
 }
 
@@ -4672,7 +4670,7 @@ async function handleAdminPaymentSummary(req, res) {
 
   const { data: orders, error: orderError } = await supabaseAdmin
     .from("orders")
-    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id, order_credit_applied")
+    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id, order_credit_applied, guest_email")
     .order("created_at", { ascending: false });
   if (orderError) {
     sendJson(res, 500, { ok: false, message: "Unable to load payment summaries." });
@@ -4723,7 +4721,7 @@ async function handleAdminPaymentSummary(req, res) {
     group.push(order); discountGroups.set(order.checkout_group_id,group);
   }
   for (const group of discountGroups.values()) {
-    if (group.length<2 || !group.some(order=>order.coupon_redemption_id || Number(order.order_credit_applied)>0)) continue;
+    if (group.length<2 || !(group.some(order=>order.coupon_redemption_id || Number(order.order_credit_applied)>0) || group.every(order=>isValidQueuedEmailAddress(clean(order.guest_email)) && clean(order.guest_email).toLowerCase()===clean(group[0].guest_email).toLowerCase()))) continue;
     const attempts=group.flatMap(order=>paymentsByOrderId.get(order.id)||[]);
     const successful=attempts.filter(p=>p.payment_purpose==="order" && normalizePaymentStatus(p.status)==="successful");
     let pool=successful.reduce((sum,p)=>sum+Math.round(getPaymentAmountCedis(p)*100),0);
@@ -5342,9 +5340,9 @@ async function reconcileGuestAccountSetupForOrder(orderId) {
         const existingMetadata = existingUser?.user_metadata ?? {};
         const isSystemGuest = Boolean(
           guestAccount?.created
-            || guestAccount?.profile?.account_type === "guest"
-            || existingMetadata.account_type === "guest"
-            || existingMetadata.must_change_password === true,
+            || (existingMetadata.account_type === "guest"
+              && (guestAccount?.profile?.must_change_password === true
+                || (guestAccount?.profile?.must_change_password == null && existingMetadata.must_change_password === true))),
         );
 
         if (existingUser && !isSystemGuest) {
@@ -5355,19 +5353,19 @@ async function reconcileGuestAccountSetupForOrder(orderId) {
       }
 
       const linkedOrder = await updateGuestOrderBundle(cleanOrderId, { user_id: linkedUserId });
-      currentOrder = linkedOrder.order;
-      if (!clean(payment.user_id)) {
-        await updatePaymentRow(payment.id, { user_id: linkedUserId });
-      }
+      currentOrder = { ...orderResult.order, user_id: linkedOrder.order.customerId || linkedOrder.order.user_id || linkedUserId };
     }
 
-    const couponLinkedUser = clean(currentOrder.user_id || currentOrder.customerId || currentOrder.userId);
-    if (orderResult.order.coupon_redemption_id && couponLinkedUser) {
-      const guestEmail = clean(orderResult.order.guest_email || orderResult.order.customer_email).toLowerCase();
-      const {error:linkError} = await supabaseAdmin.from("orders").update({user_id:couponLinkedUser})
-        .eq("coupon_redemption_id",orderResult.order.coupon_redemption_id).eq("guest_email",guestEmail)
+    const linkedUser = clean(currentOrder.user_id);
+    if (currentOrder.checkout_group_id && linkedUser) {
+      const guestEmail = clean(currentOrder.guest_email || currentOrder.customer_email).toLowerCase();
+      const {error:linkError} = await supabaseAdmin.from("orders").update({user_id:linkedUser})
+        .eq("checkout_group_id",currentOrder.checkout_group_id).eq("guest_email",guestEmail)
         .eq("payment_status","paid").is("user_id",null);
       if (linkError) return {ok:false,code:"guest_account_link_pending",retryable:true,message:"The linked checkout orders could not yet be connected to your account."};
+    }
+    if (linkedUser && !clean(payment.user_id)) {
+      await updatePaymentRow(payment.id, { user_id: linkedUser });
     }
 
     const notificationResult = await ensureGuestAccountSetupNotification(currentOrder);
@@ -6993,9 +6991,20 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
 
   const nextOrders = [];
   const discountedGroup = orderRows.some(order=>order.coupon_redemption_id || Number(order.order_credit_applied)>0);
+  const guestGroup = orderRows.length > 0 && orderRows.every(order => isValidQueuedEmailAddress(clean(order.guest_email)) && clean(order.guest_email).toLowerCase() === clean(orderRows[0].guest_email).toLowerCase());
+  if (normalizedStatus === "paid" && guestGroup) {
+    const {data:settled,error:settleError} = await supabaseAdmin.rpc("settle_paid_guest_checkout",{p_order_id:orderId});
+    if (settleError) throw settleError;
+    if (settled) {
+      const result = await loadOrderBundle(orderId);
+      if (!result.ok) throw new Error(result.message);
+      return mapOrderBundle(result.order,result.items);
+    }
+    if (orderRows.length > 1) throw new Error("Verified payment requires linked checkout balance reconciliation.");
+  }
   const groupDueMinor = orderRows.reduce((sum,order)=>sum+Math.round(Number(order.amount_due_now ?? order.total)*100),0);
   const groupPaidMinor = (orderPayments || []).filter(payment=>payment.payment_purpose==="order" && normalizePaymentStatus(payment.status)==="successful").reduce((sum,payment)=>sum+Math.round(Number(payment.amount)*100),0);
-  const discountedGroupPaid = discountedGroup && groupPaidMinor>=groupDueMinor;
+  const discountedGroupPaid = (discountedGroup || guestGroup) && groupPaidMinor>=groupDueMinor;
 
   for (const order of Array.isArray(orderRows) ? orderRows : []) {
     const currentStatus = clean(order.status).toLowerCase();
@@ -7009,7 +7018,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
 
       return sum + Math.max(Number(payment.amount) || 0, 0);
     }, 0);
-    const orderPaymentStatus = normalizedStatus === "paid"
+    const orderPaymentStatus = normalizePaymentStatus(order.payment_status) === "successful" ? "paid" : normalizedStatus === "paid"
       && !discountedGroupPaid && orderAmountDue > verifiedOrderPayments + 0.000001
       ? "pending"
       : normalizedStatus;
@@ -7053,7 +7062,7 @@ async function syncCheckoutPaymentStatus(orderId, status, settledAmount = 0, all
       && order.shipping_payment_status === "outstanding"
       && order.shipping_payment_mode === "pay_later";
 
-    if (normalizedStatus === "paid" && orderPaymentStatus === "paid" && order.shipping_payment_mode === "pay_now") {
+    if (normalizedStatus === "paid" && orderPaymentStatus === "paid" && order.shipping_payment_mode === "pay_now" && (!guestGroup || normalizePaymentStatus(order.payment_status) !== "successful")) {
       const readyItems = itemRows.filter((item) => item.shipping_fee_status === "ready");
       for (const item of readyItems) {
         const { error: allocationError } = await supabaseAdmin
@@ -7136,19 +7145,18 @@ async function updateGuestOrderBundle(orderId, values = {}) {
     Object.entries(values ?? {}).filter(([, value]) => value !== undefined),
   );
 
-  const { data, error } = await supabaseAdmin
-    .from("orders")
-    .update({
-      ...safeValues,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", orderId)
-    .select("*")
-    .single();
-
-  if (error) {
-    throw error;
+  let query = supabaseAdmin.from("orders").update({
+    ...safeValues,updated_at:new Date().toISOString(),
+  }).eq("id",orderId);
+  if (safeValues.user_id) query = query.is("user_id",null);
+  let {data,error} = await query.select("*").maybeSingle();
+  if (error) throw error;
+  if (!data && safeValues.user_id) {
+    const existing = await supabaseAdmin.from("orders").select("*").eq("id",orderId).single();
+    if (existing.error || existing.data?.user_id !== safeValues.user_id) throw new Error("Guest order ownership changed; retry securely.");
+    data = existing.data;
   }
+  if (!data) throw new Error("Guest order could not be updated.");
 
   const { data: items, error: itemError } = await supabaseAdmin
     .from("order_items")
@@ -7372,6 +7380,54 @@ async function handleCouponRequest(req, res, action) {
   }
 }
 
+function guestCheckoutAttemptHashes(body) {
+  const key = clean(body.guestCheckoutAttemptKey);
+  if (!/^[0-9a-f-]{36}$/i.test(key)) throw new Error("Restart checkout to obtain a secure payment attempt key.");
+  const request = { ...body };
+  delete request.guestCheckoutAttemptKey;
+  delete request.guestCouponToken;
+  return {
+    keyHash: couponTokenHash(key),
+    requestHash: couponTokenHash(JSON.stringify(request)),
+  };
+}
+
+function sendGuestCheckoutAttempt(res, payment, order) {
+  const reference = payment.provider_reference;
+  const accessToken = createGuestCheckoutAccessToken(reference, order.id);
+  const authorizationUrl = normalizePaymentStatus(payment.status) === "successful" ? "" : clean(payment.authorization_url);
+  return sendJson(res, 200, {
+    ok: true,
+    guestCheckout: {
+      id: `guest-${reference}`, orderId: order.id, orderNumber: order.order_number,
+      paymentReference: reference, accessToken, authorizationUrl,
+      accessCode: clean(payment.access_code), amountDueNow: Number(payment.amount),
+      shippingPaymentMode: order.shipping_payment_mode,
+    },
+    order: mapOrderBundle(order, []).order, payment,
+    data: { reference, authorization_url: authorizationUrl, access_code: payment.access_code, amount: payment.amount_minor },
+  }, { "Set-Cookie": buildGuestCheckoutCookie(reference, accessToken) });
+}
+
+async function handleResumeGuestCheckout(req,res) {
+  const body = normalizePayload(await readRequestBody(req));
+  const key = clean(body.guestCheckoutAttemptKey);
+  const reference = clean(body.reference);
+  if (!supabaseAdmin || !/^[0-9a-f-]{36}$/i.test(key) || !reference) {
+    return sendJson(res,401,{ok:false,message:"Guest checkout recovery is unavailable."});
+  }
+  const attempt = await supabaseAdmin.from("guest_checkout_attempts").select("payment_id").eq("key_hash",couponTokenHash(key)).maybeSingle();
+  if (attempt.error) return sendJson(res,503,{ok:false,message:"Guest checkout recovery is temporarily unavailable."});
+  if (!attempt.data) return sendJson(res,401,{ok:false,message:"Guest checkout recovery is unavailable."});
+  const payment = await getPaymentByReference(reference);
+  if (!payment || payment.id !== attempt.data.payment_id || payment.payment_purpose !== "order") {
+    return sendJson(res,401,{ok:false,message:"Guest checkout recovery is unavailable."});
+  }
+  const order = await loadOrderBundle(payment.order_id);
+  if (!order.ok) return sendJson(res,503,{ok:false,message:"Guest checkout recovery is temporarily unavailable."});
+  return sendGuestCheckoutAttempt(res,payment,order.order);
+}
+
 async function handleInitialize(req, res) {
   if (!paystackSecret) {
     sendJson(res, 500, {
@@ -7520,8 +7576,8 @@ async function handleInitialize(req, res) {
     let shippingAddress = body.shippingAddress ?? null;
     const cartRows = Array.isArray(body.cartRows) ? body.cartRows : [];
 
-    if (!guestEmail) {
-      sendJson(res, 400, { ok: false, message: "A guest email address is required." });
+    if (!isValidQueuedEmailAddress(guestEmail) || !clean(body.guestCheckoutName)) {
+      sendJson(res, 400, { ok: false, message: "Enter your full name and a valid email address." });
       return;
     }
 
@@ -7536,10 +7592,37 @@ async function handleInitialize(req, res) {
       sendJson(res, 400, { ok: false, message: "Enter a valid phone / WhatsApp number in your checkout contact details." });
       return;
     }
+    if (![shippingAddress.country,shippingAddress.region,shippingAddress.city].every(value=>clean(value))) {
+      return sendJson(res,400,{ok:false,message:"Enter your country, region and delivery location."});
+    }
 
     if (!Array.isArray(cartRows) || cartRows.length === 0) {
       sendJson(res, 400, { ok: false, message: "Your cart is empty." });
       return;
+    }
+
+    if (cartRows.some(row=>!Number.isSafeInteger(Number(row.quantity ?? row.item?.quantity)) || Number(row.quantity ?? row.item?.quantity)<1)) {
+      return sendJson(res,400,{ok:false,message:"Enter valid whole-number product quantities."});
+    }
+
+    let attemptHashes;
+    try {
+      attemptHashes = guestCheckoutAttemptHashes(body);
+      const previous = await supabaseAdmin.from("guest_checkout_attempts").select("payment_id,request_hash")
+        .eq("key_hash",attemptHashes.keyHash).maybeSingle();
+      if (previous.error) throw previous.error;
+      if (previous.data) {
+        if (previous.data.request_hash !== attemptHashes.requestHash) {
+          return sendJson(res,409,{ok:false,message:"Checkout details changed. Resume the previous payment first."});
+        }
+        const prior = await supabaseAdmin.from("payments").select("*").eq("id",previous.data.payment_id).single();
+        if (prior.error) throw prior.error;
+        const order = await loadOrderBundle(prior.data.order_id);
+        if (!order.ok) throw new Error(order.message);
+        return sendGuestCheckoutAttempt(res, prior.data, order.order);
+      }
+    } catch (error) {
+      return sendJson(res,503,{ok:false,message:"Unable to safely resume or start checkout. Please retry the same checkout."});
     }
 
     let checkout;
@@ -7581,7 +7664,7 @@ async function handleInitialize(req, res) {
     const guestOrderNumber = buildOrderNumber();
     const providerReference = buildPaymentReference(guestOrderNumber);
     const guestOrderDetailsAvailable = await supportsGuestOrderDetails();
-    const checkoutGroupId = couponQuote || (checkout.hasReadyStock && checkout.hasPreorder) ? crypto.randomUUID() : null;
+    const checkoutGroupId = crypto.randomUUID();
     const guestGroups = [
       ...(checkout.hasReadyStock ? [{ type: "ready_stock", items: checkout.items.filter((item) => item.availabilityType === "ready_stock") }] : []),
       ...(checkout.hasPreorder ? [{ type: "preorder", items: checkout.items.filter((item) => item.availabilityType === "preorder") }] : []),
@@ -7603,7 +7686,7 @@ async function handleInitialize(req, res) {
         order_type: group.type,
         status: group.type === "preorder" ? "preorder_received" : "pending_payment",
         payment_status: "pending",
-        shipment_type: group.items.map((item) => item.freightType).filter(Boolean)[0] ?? null,
+        shipment_type: new Set(group.items.map(item => item.freightType).filter(Boolean)).size > 1 ? "both" : group.items.map(item => item.freightType).filter(Boolean)[0] ?? null,
         batch_number: clean(body.batchNumber) || null,
         checkout_group_id: checkoutGroupId,
         shipping_address_id: null,
@@ -7644,33 +7727,21 @@ async function handleInitialize(req, res) {
       preorder_terms: item.preorderTerms ?? null,
     }));
 
-    let guestOrderRows, insertedGuestItems;
-    if (couponQuote) {
-      try {
-        guestOrderRows = await couponRpc("create_coupon_guest_checkout",{p_orders:guestOrderValues,p_items:guestItems,p_email:guestEmail,p_token_hash:couponTokenHash(body.guestCouponToken),p_code:couponCode,p_subtotal:couponQuote.subtotalMinor,p_discount:couponQuote.discountMinor});
-        insertedGuestItems = guestItems;
-      } catch(error) { return sendJson(res,409,{ok:false,message:error.message || "Unable to reserve your coupon."}); }
-    } else {
-      const orderResult = await supabaseAdmin.from("orders").insert(guestOrderValues).select("*");
-      if (orderResult.error) return sendJson(res,500,{ok:false,message:orderResult.error.message || "Unable to create guest orders."});
-      guestOrderRows = orderResult.data;
-      const itemResult = await supabaseAdmin.from("order_items").insert(guestItems).select("*");
-      if (itemResult.error) return sendJson(res,500,{ok:false,message:itemResult.error.message || "Unable to create guest order items."});
-      insertedGuestItems = itemResult.data;
+    let attempt;
+    try {
+      attempt = await couponRpc("create_guest_checkout_attempt", {
+        p_key_hash:attemptHashes.keyHash,p_request_hash:attemptHashes.requestHash,
+        p_orders:guestOrderValues,p_items:guestItems,p_email:guestEmail,
+        p_token_hash:couponQuote ? couponTokenHash(body.guestCouponToken) : "",
+        p_code:couponCode,p_subtotal:couponQuote?.subtotalMinor || 0,p_discount:couponQuote?.discountMinor || 0,
+        p_payment:{provider_reference:providerReference,amount_minor:Math.round(amount*100),payment_method:paymentMethod,payment_network:paymentNetwork,payment_phone_number:paymentPhoneNumber},
+      });
+    } catch (error) {
+      return sendJson(res,409,{ok:false,message:error.message || "Unable to safely reserve checkout."});
     }
-    const guestOrderRow = guestOrderRows.find(row=>row.id===guestOrderValues[0].id);
-    if (!guestOrderRow) return sendJson(res,500,{ok:false,message:"Unable to confirm guest checkout."});
-
-    const guestPaymentRow = await createPendingPaymentRecord({
-      orderId: guestOrderRow.id,
-      userId: null,
-      providerReference,
-      amount,
-      paymentMethod,
-      paymentNetwork,
-      paymentPhoneNumber,
-      paymentPurpose: "order",
-    });
+    const guestOrderRow = attempt.order;
+    const guestPaymentRow = attempt.payment;
+    if (!attempt.created) return sendGuestCheckoutAttempt(res,guestPaymentRow,guestOrderRow);
 
     const requestBody = {
       email: guestEmail,
@@ -7711,69 +7782,32 @@ async function handleInitialize(req, res) {
       }),
     };
 
-    const upstreamResponse = await fetch("https://api.paystack.co/transaction/initialize", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${paystackSecret}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(requestBody),
-    });
-
-    const upstreamData = await upstreamResponse.json().catch(() => ({}));
-
-    if (!upstreamResponse.ok || upstreamData?.status === false) {
-      try {
-        await updatePaymentRow(guestPaymentRow.id, {
-          status: "failed",
-        });
-      } catch {
-        // Ignore cleanup errors for guest checkout initialization failures.
-      }
-
-      sendJson(res, upstreamResponse.status || 502, {
-        ok: false,
-        message: upstreamData?.message || "Unable to initialize Paystack checkout.",
-        data: upstreamData,
+    try {
+      const upstreamResponse = await fetch("https://api.paystack.co/transaction/initialize", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${paystackSecret}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(requestBody),
       });
-      return;
+      const upstreamData = await upstreamResponse.json().catch(() => ({}));
+      if (!upstreamResponse.ok || upstreamData?.status === false) {
+        // A lost or ambiguous response must not produce a new order/reference.
+        console.error("Guest checkout initialization unavailable:", upstreamResponse.status);
+        return sendGuestCheckoutAttempt(res,guestPaymentRow,guestOrderRow);
+      }
+      const checkoutData = upstreamData?.data ?? {};
+      if (clean(checkoutData.reference) !== providerReference) {
+        return sendGuestCheckoutAttempt(res,guestPaymentRow,guestOrderRow);
+      }
+      // Only update checkout URL/code, never downgrade a concurrently verified payment.
+      const updatedGuestPayment = await updatePaymentRow(guestPaymentRow.id,{
+        authorization_url: checkoutData.authorization_url ?? null,
+        access_code: checkoutData.access_code ?? null,
+      });
+      return sendGuestCheckoutAttempt(res,updatedGuestPayment,guestOrderRow);
+    } catch (error) {
+      console.error("Guest checkout initialization deferred:",error?.message);
+      return sendGuestCheckoutAttempt(res,guestPaymentRow,guestOrderRow);
     }
-
-    const checkoutData = upstreamData?.data ?? {};
-    const reference = clean(checkoutData.reference) || providerReference;
-
-    const updatedGuestPayment = await updatePaymentRow(guestPaymentRow.id, {
-      provider_reference: reference,
-      authorization_url: checkoutData.authorization_url ?? null,
-      access_code: checkoutData.access_code ?? null,
-      status: "pending",
-    });
-
-    const guestAccessToken = createGuestCheckoutAccessToken(reference, guestOrderRow.id);
-    sendJson(res, 200, {
-      ok: true,
-      guestCheckout: {
-        id: `guest-${reference}`,
-        orderId: guestOrderRow.id,
-        orderNumber: guestOrderNumber,
-        paymentReference: reference,
-        accessToken: guestAccessToken,
-        authorizationUrl: checkoutData.authorization_url ?? "",
-        accessCode: checkoutData.access_code ?? "",
-        amountDueNow: amount,
-        shippingPaymentMode: checkout.shippingPaymentMode,
-      },
-      order: mapOrderBundle(
-        guestOrderRow,
-        (insertedGuestItems ?? []).filter((item) => item.order_id === guestOrderRow.id),
-      ).order,
-      payment: updatedGuestPayment,
-      data: checkoutData,
-    }, {
-      "Set-Cookie": buildGuestCheckoutCookie(reference, guestAccessToken),
-    });
-    return;
   }
 
   if (!supabaseAdmin) {
@@ -8416,25 +8450,24 @@ async function handleVerify(req, res, reference) {
     }
   }
 
-  const upstreamResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(cleanReference)}`, {
-    headers: {
-      Authorization: `Bearer ${paystackSecret}`,
-      Accept: "application/json",
-    },
-  });
-
-  const upstreamData = await upstreamResponse.json().catch(() => ({}));
-
-  if (!upstreamResponse.ok || upstreamData?.status === false) {
-    sendJson(res, upstreamResponse.status || 502, {
-      ok: false,
-      message: upstreamData?.message || "Unable to verify the payment reference.",
-      data: upstreamData,
+  const recoveryToken = clean(req.headers["x-guest-checkout-token"]) || getGuestCheckoutCookieToken(req, cleanReference);
+  const savedGuestSuccess = paymentRow?.payment_purpose === "order"
+    && normalizePaymentStatus(paymentRow.status) === "successful"
+    && verifyGuestCheckoutAccessToken(recoveryToken,cleanReference,paymentRow.order_id);
+  let paystackData;
+  if (savedGuestSuccess) {
+    paystackData = { reference:cleanReference, status:"success", amount:Number(paymentRow.amount_minor ?? Math.round(paymentRow.amount*100)),
+      currency:paymentRow.currency, paid_at:paymentRow.paid_at, metadata:{guestCheckout:true,paymentPurpose:"order"} };
+  } else {
+    const upstreamResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(cleanReference)}`, {
+      headers: { Authorization: `Bearer ${paystackSecret}`, Accept: "application/json" },
     });
-    return;
+    const upstreamData = await upstreamResponse.json().catch(() => ({}));
+    if (!upstreamResponse.ok || upstreamData?.status === false) {
+      return sendJson(res, upstreamResponse.status || 502, {ok:false,message:upstreamData?.message || "Unable to verify the payment reference."});
+    }
+    paystackData = upstreamData?.data ?? {};
   }
-
-  const paystackData = upstreamData?.data ?? {};
   const metadata = parsePaystackMetadata(paystackData.metadata).value;
   const paymentReminderToken = clean(req.headers["x-payment-reminder-token"]);
   const guestAccessToken = clean(req.headers["x-guest-checkout-token"]) || getGuestCheckoutCookieToken(req, cleanReference);
@@ -8495,275 +8528,66 @@ async function handleVerify(req, res, reference) {
       return;
     }
 
-    if (isPersistedGuestOrderRecovery) {
-      try {
-        await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount, false);
-      } catch (error) {
-        sendJson(res, 503, {
-          ok: false,
-          paymentVerified: true,
-          orderSynchronization: "pending",
-          message: "The payment was verified, but the order status could not be synchronized yet. Please check the payment status again; no additional payment is required.",
-          errorCode: "order_sync_pending",
-        });
-        return;
-      }
-
-      const orderResult = await loadOrderBundle(paymentRow.order_id);
-      if (!orderResult.ok) {
-        sendJson(res, 500, {
-          ok: false,
-          message: orderResult.message || "Unable to load the completed guest order.",
-        });
-        return;
-      }
-
-      const guestAccess = await authorizeLinkedGuestAccountSetupAccess(
-        orderResult.order,
-        cleanReference,
-        guestAccessToken,
-      );
-      if (!guestAccess.ok) {
-        sendJson(res, 403, { ok: false, message: guestAccess.message });
-        return;
-      }
-
-      await ensureOrderConfirmationNotification(paymentRow, orderResult.order);
-      const accountSetupResult = await reconcileGuestAccountSetupForOrder(paymentRow.order_id);
-      if (!accountSetupResult.ok) {
-        sendJson(res, 503, {
-          ok: false,
-          message: accountSetupResult.message || "The payment was verified, but guest account setup is pending and can be retried safely.",
-        });
-        return;
-      }
-
-      sendJson(res, 200, {
-        ok: true,
-        data: paystackData,
-        payment: paymentRow,
-        order: mapOrderBundle(orderResult.order, orderResult.items).order,
-        items: orderResult.items,
-        accountSetupRecovered: true,
-      });
-      return;
-    }
-
-    if (paymentRow && normalizePaymentStatus(paymentRow.status) === "successful" && paymentRow.user_id) {
-      let completedPayment = paymentRow;
-
-      try {
-        completedPayment = await updatePaymentRow(paymentRow.id, {
-          amount: verifiedAmount,
-          amount_minor: upstreamAmountMinor,
-          currency: upstreamCurrency,
-          status: "successful",
-          paid_at: paystackData.paid_at ?? paymentRow.paid_at ?? new Date().toISOString(),
-        });
-      } catch {
-        sendJson(res, 503, {
-          ok: false,
-          paymentVerified: true,
-          orderSynchronization: "pending",
-          message: "The payment was verified, but its final record could not be refreshed yet. Please check the payment status again; no additional payment is required.",
-          errorCode: "payment_record_pending",
-        });
-        return;
-      }
-
-      try {
-        await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount, false);
-      } catch {
-        sendJson(res, 503, {
-          ok: false,
-          paymentVerified: true,
-          orderSynchronization: "pending",
-          message: "The payment was verified, but the order status could not be synchronized yet. Please check the payment status again; no additional payment is required.",
-          errorCode: "order_sync_pending",
-        });
-        return;
-      }
-
-      const orderResult = await loadOrderBundle(paymentRow.order_id);
-      if (!orderResult.ok) {
-        sendJson(res, 500, {
-          ok: false,
-          message: orderResult.message || "Unable to load the completed guest order.",
-        });
-        return;
-      }
-
-      await ensureOrderConfirmationNotification(completedPayment, orderResult.order);
-      const accountSetupResult = await reconcileGuestAccountSetupForOrder(paymentRow.order_id);
-      if (!accountSetupResult.ok) {
-        sendJson(res, 503, {
-          ok: false,
-          message: accountSetupResult.message || "The payment was verified, but guest account setup is pending and can be retried safely.",
-        });
-        return;
-      }
-
-      sendJson(res, 200, {
-        ok: true,
-        data: paystackData,
-        payment: completedPayment,
-        order: mapOrderBundle(orderResult.order, orderResult.items).order,
-        items: orderResult.items.map((item) => ({
-          id: item.id,
-          orderId: item.order_id,
-          productId: item.product_id,
-          productName: item.product_name,
-          productSlug: item.product_slug,
-          brand: item.brand,
-          imageUrl: item.image_url,
-          unitPrice: item.unit_price,
-          quantity: item.quantity,
-          selectedColor: item.selected_color,
-          selectedSize: item.selected_size,
-          variantKey: item.variant_key,
-          selectedOptions: item.selected_options,
-          shippingFee: item.shipping_fee,
-          lineSubtotal: item.line_subtotal,
-          lineShipping: item.line_shipping,
-          createdAt: item.created_at,
-        })),
-      });
-      return;
-    }
-
-    // The payment snapshot was priced and persisted before Paystack initialization.
-    // Never reprice a charged transaction from mutable catalog or provider metadata.
+    // The payment snapshot is persisted before initializing Paystack.
+    // A valid checkout token authorizes receipt recovery independently of account activation.
     if (!paymentRow?.order_id) {
-      sendJson(res, 404, { ok: false, message: "The persisted payment order could not be found." });
-      return;
+      return sendJson(res, 404, { ok: false, message: "The persisted payment order could not be found." });
     }
-    if (normalizedStatus !== "successful") {
-      sendJson(res, 200, {
-        ok: true, data: paystackData, payment: paymentRow, order: null, items: [],
-      });
-      return;
+    if (normalizedStatus !== "successful" && !isPersistedGuestOrderRecovery) {
+      return sendJson(res, 200, { ok: true, data: paystackData, payment: paymentRow, order: null, items: [] });
     }
-    const persistedGuestOrder = await loadOrderBundle(paymentRow.order_id);
-    if (!persistedGuestOrder.ok) {
-      sendJson(res, 503, { ok: false, message: persistedGuestOrder.message });
-      return;
-    }
-    const guestEmail = clean(persistedGuestOrder.order.customer_email || persistedGuestOrder.order.guest_email).toLowerCase();
-    const guestName = clean(persistedGuestOrder.order.customer_name || persistedGuestOrder.order.guest_full_name) || guestEmail.split("@")[0];
-    if (!guestEmail) {
-      sendJson(res, 400, { ok: false, message: "The persisted guest order is missing its email address." });
-      return;
-    }
-
-    let guestAccount = null;
-    let guestPaymentPersisted = false;
-
+    let updatedPayment;
+    let refreshedOrder;
     try {
-      try {
-        guestAccount = await provisionGuestAccountAfterVerifiedPayment(
-          guestEmail,
-          guestName,
-          normalizeGuestPhone(
-            persistedGuestOrder.order.shipping_address_snapshot?.phoneNumber
-              || persistedGuestOrder.order.shipping_address_snapshot?.phone_number
-              || persistedGuestOrder.order.customer_phone
-              || persistedGuestOrder.order.phone_number,
-          ),
-        );
-      } catch (accountError) {
-        // Payment and order confirmation must not depend on account creation.
-        // The guest remains unlinked until they complete a secure account flow.
-        console.error("Guest account setup deferred after verified payment:", accountError?.message || "Unknown account error");
-        guestAccount = {
-          created: false,
-          user: null,
-          profile: null,
-          eligible: false,
-          requiresSetup: true,
-          message: "Your payment was verified. We will send your order confirmation to your checkout email.",
-        };
-      }
-      const guestOrderDetailsAvailable = await supportsGuestOrderDetails();
-      const guestCustomerName = clean(guestAccount.profile?.full_name) || guestName;
-      const guestCustomerEmail = clean(guestAccount.profile?.email) || guestEmail;
-      const linkedUserId = getVerifiedGuestAccountId(guestEmail, guestAccount);
-      const orderValues = {
-        user_id: linkedUserId || undefined,
-        guest_email: guestEmail,
-        guest_full_name: guestName,
-        customer_name: guestCustomerName,
-        customer_email: guestCustomerEmail,
-        ...(guestOrderDetailsAvailable
-          ? {
-              guest_email: guestEmail,
-              guest_full_name: guestName,
-            }
-          : {}),
-      };
-
-      await updateGuestOrderBundle(paymentRow.order_id, orderValues);
-
       const paymentUpdateValues = {
-        user_id: linkedUserId || undefined,
         status: "successful",
         amount: verifiedAmount,
         amount_minor: upstreamAmountMinor,
         currency: upstreamCurrency,
-        paid_at: paystackData.paid_at ?? new Date().toISOString(),
+        paid_at: paystackData.paid_at ?? paymentRow.paid_at ?? new Date().toISOString(),
       };
-
-      const updatedPayment = await updatePaymentRow(paymentRow.id, paymentUpdateValues);
-      guestPaymentPersisted = true;
+      // Do not overwrite a persisted successful payment from a stale provider response.
+      updatedPayment = isPersistedGuestOrderRecovery ? paymentRow : await updatePaymentRow(paymentRow.id, paymentUpdateValues);
       await syncCheckoutPaymentStatus(paymentRow.order_id, "paid", paymentRow.amount, false);
-      const refreshedOrder = await loadOrderBundle(paymentRow.order_id);
+      refreshedOrder = await loadOrderBundle(paymentRow.order_id);
       if (!refreshedOrder.ok) throw new Error(refreshedOrder.message);
-      const orderBundle = mapOrderBundle(refreshedOrder.order, refreshedOrder.items);
-
-      await recordPaymentEvent(updatedPayment.id, {
-        provider_event_type: "verify",
-        provider_reference: cleanReference,
-        status: normalizedStatus,
-        payload: paystackData,
-      });
-
-      await ensureOrderConfirmationNotification(updatedPayment, refreshedOrder.order);
-      const accountSetupResult = await reconcileGuestAccountSetupForOrder(paymentRow.order_id);
-      if (!accountSetupResult.ok) {
-        sendJson(res, 503, {
-          ok: false,
-          message: accountSetupResult.message || "The payment was verified, but guest account setup is pending and can be retried safely.",
-        });
-        return;
-      }
-
-      sendJson(res, 200, {
-        ok: true,
-        data: paystackData,
-        payment: updatedPayment,
-        order: orderBundle.order,
-        items: orderBundle.items,
-        accountCreated: Boolean(guestAccount.created),
-        existingAccount: Boolean(guestAccount.user && !guestAccount.created),
-        email: guestEmail,
-        guestMessage: guestAccount.message,
-        instructions: guestAccount.created
-          ? "Check your email for account access instructions and change your password after signing in."
-          : "Sign in or reset your password to claim this order.",
-      });
     } catch (error) {
-      if (!guestPaymentPersisted && guestAccount?.created && guestAccount?.user?.id) {
-        try {
-          await supabaseAdmin.auth.admin.deleteUser(guestAccount.user.id);
-        } catch {
-          // Ignore cleanup failures if the guest account has already been partially created.
-        }
-      }
-
-      sendJson(res, 500, {
-        ok: false,
-        message: error instanceof Error ? error.message : "Unable to finalize the guest checkout.",
+      console.error("Guest payment synchronization deferred:", error?.message);
+      return sendJson(res, 503, {
+        ok: false, paymentVerified: true, orderSynchronization: "pending",
+        errorCode: "order_sync_pending",
+        message: "Your payment was verified. Order synchronization is pending; please check again. Do not pay again.",
       });
     }
+    if (!isPersistedGuestOrderRecovery) {
+      try {
+        await recordPaymentEvent(updatedPayment.id, {
+          provider_event_type: "verify", provider_reference: cleanReference, status: "successful", payload: paystackData,
+        });
+      } catch (error) { console.error("Guest payment event logging deferred:", error?.message); }
+    }
+    let confirmation = {ok:false};
+    let accountSetupResult = {ok:false};
+    try {
+      confirmation = await ensureOrderConfirmationNotification(updatedPayment, refreshedOrder.order);
+    } catch (error) { console.error("Guest order confirmation deferred:", error?.message); }
+    try {
+      accountSetupResult = await reconcileGuestAccountSetupForOrder(paymentRow.order_id);
+    } catch (error) { console.error("Guest account reconciliation deferred:", error?.message); }
+    const orderBundle = mapOrderBundle(refreshedOrder.order, refreshedOrder.items);
+    const guestEmail = clean(refreshedOrder.order.guest_email || refreshedOrder.order.customer_email);
+    const existingAccount = accountSetupResult.reason === "existing_registered_account" || accountSetupResult.skipped;
+    const accountCreated = accountSetupResult.ok && !existingAccount;
+    return sendJson(res, 200, {
+      ok: true, data: { ...paystackData, status: "success" }, payment: updatedPayment,
+      order: orderBundle.order, items: orderBundle.items,
+      accountCreated, existingAccount, email: guestEmail,
+      confirmationQueued: Boolean(confirmation?.ok),
+      accountSetupPending: !accountSetupResult.ok,
+      instructions: accountCreated ? "Check your email for secure password setup instructions."
+        : existingAccount ? "Sign in or request a password reset to securely link your paid order."
+        : "Your payment succeeded. Account setup is pending. Use Forgot password to request access or check this payment again.",
+    });
 
     return;
   }
@@ -9124,6 +8948,15 @@ async function handleReceiptList(req, res) {
     orderRows = Array.isArray(data) ? data : [];
   }
 
+  const groupIds = [...new Set(orderRows.map(order=>order.checkout_group_id).filter(Boolean))];
+  if (groupIds.length) {
+    const {data:siblings,error:siblingError} = await supabaseAdmin.from("orders")
+      .select("id,user_id,checkout_group_id,order_number,status,created_at")
+      .eq("user_id",authResult.user.id).in("checkout_group_id",groupIds).eq("payment_status","paid");
+    if (siblingError) return sendJson(res,503,{ok:false,message:"Unable to load linked receipt orders."});
+    const known = new Set(orderRows.map(o=>o.id));
+    orderRows.push(...(siblings || []).filter(o=>!known.has(o.id)));
+  }
   const ordersById = new Map(orderRows.map((order) => [order.id, order]));
   const ordersByCheckoutGroup = new Map();
   for (const order of orderRows) {
@@ -9205,12 +9038,17 @@ async function getReceiptAccessContext(req, reference) {
     return { ok: false, status: 403, message: "You do not have permission to access this receipt." };
   }
 
-  if (guestCheckoutAccess || guestShippingAccess) {
+  const authenticatedReceiptOwner = isAdmin || (authResult.ok && orderUserId
+    && orderUserId === clean(authResult.user?.id) && orderUserId === clean(paymentRow.user_id));
+  if ((guestCheckoutAccess || guestShippingAccess) && !authenticatedReceiptOwner) {
     if (clean(paymentRow.user_id) && clean(paymentRow.user_id) !== orderUserId) {
       return { ok: false, status: 403, message: "You do not have permission to access this receipt." };
     }
 
-    if (orderUserId) {
+    const originalGuestCheckout = guestCheckoutAccess
+      && isValidQueuedEmailAddress(clean(orderResult.order.guest_email))
+      && clean(orderResult.order.guest_email).toLowerCase() === clean(orderResult.order.customer_email).toLowerCase();
+    if (orderUserId && !originalGuestCheckout) {
       const guestProfile = await loadProfile(orderUserId).catch(() => null);
       if (!guestProfile?.ok || guestProfile.profile?.account_type !== "guest") {
         return { ok: false, status: 403, message: "You do not have permission to access this receipt." };
@@ -9464,7 +9302,7 @@ async function handleWebhook(req, res) {
         payload: event,
       });
 
-      if (paymentRow.status !== normalizedStatus && !(isShippingPayment && normalizedStatus === "successful")) {
+      if (paymentRow.status !== normalizedStatus && !wasPaymentSuccessful && !(isShippingPayment && normalizedStatus === "successful")) {
         const paymentUpdate = {
           status: normalizedStatus,
         };
@@ -9473,7 +9311,9 @@ async function handleWebhook(req, res) {
           paymentUpdate.paid_at = event?.data?.paid_at ?? new Date().toISOString();
         }
 
-        await updatePaymentRow(paymentRow.id, paymentUpdate);
+        // A delayed non-success event cannot overwrite a concurrently verified payment.
+        // Reversal events remain in the audit log for explicit reconciliation.
+        await updatePaymentRow(paymentRow.id, paymentUpdate, true);
       }
 
       if (normalizedStatus === "successful") {
@@ -9514,7 +9354,7 @@ async function handleWebhook(req, res) {
             paymentRow.order_id,
             "paid",
             paymentRow.amount,
-            !wasPaymentSuccessful,
+            false,
           );
           const verifiedPayment = await getPaymentByReference(reference);
           let orderResult = await loadOrderBundle(paymentRow.order_id);
@@ -10235,6 +10075,10 @@ export function createHttpServer() {
     return;
   }
 
+  if (pathname === "/api/paystack/guest-resume" && req.method === "POST") {
+    await handleResumeGuestCheckout(req,res);
+    return;
+  }
   if (pathname === "/api/paystack/initialize" && req.method === "POST") {
     await handleInitialize(req, res);
     return;

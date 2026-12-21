@@ -29,7 +29,7 @@ test("paid guest account setup and admin customer list use the persisted checkou
   assert.match(payment, /guestCheckoutPhone: checkoutCustomerPhone/);
   assert.match(server, /shippingAddress = guestShippingAddressWithContact\(shippingAddress, body.guestCheckoutPhone\)/);
   assert.match(server, /shipping_address_snapshot: shippingAddress/);
-  assert.match(server, /persistedGuestOrder\.order\.shipping_address_snapshot\?\.phoneNumber/);
+  assert.match(server, /currentOrder\.shipping_address_snapshot\?\.phoneNumber/);
   assert.match(server, /result\.created && !result\.profile\?\.phone_number/);
   assert.match(customers, /order\.shippingAddress\?\.phoneNumber/);
 });

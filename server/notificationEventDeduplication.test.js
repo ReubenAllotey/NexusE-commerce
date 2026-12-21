@@ -42,7 +42,7 @@ test("guest linking accepts an existing verified system guest account but not a 
   assert.match(serverSource, /function getVerifiedGuestAccountId\(orderEmail, guestAccount = null\)/);
   assert.match(serverSource, /metadata\.account_type === "guest"/);
   assert.match(serverSource, /authEmail !== expectedEmail/);
-  assert.match(serverSource, /const linkedUserId = getVerifiedGuestAccountId\(guestEmail, guestAccount\)/);
+  assert.match(serverSource, /const linkedUserId = getVerifiedGuestAccountId\(email, guestAccount\)/);
   assert.match(serverSource, /The payment was verified, but the guest account link is pending/);
 });
 

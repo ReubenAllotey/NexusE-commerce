@@ -32,7 +32,7 @@ function extractFunction(source, name) {
 test("payment confirmation waits for Supabase auth restoration before verification and receipt loading", () => {
   assert.match(paymentSource, /authReady = false/);
   assert.match(paymentSource, /if \(!authReady \|\| !reference \|\| \(!authUser\?\.id && !guestAccessToken && !activeShippingReceiptToken && verificationState !== "success"\)\)/);
-  assert.match(paymentSource, /if \(!authReady \|\| !reference \|\| variant === "failed"\)/);
+  assert.match(paymentSource, /if \(!authReady \|\| !reference\)/);
   assert.match(appSource, /authReady=\{authReady\}/);
   assert.doesNotMatch(appSource, /clearPaymentSession\(\);[\s\S]{0,80}setAuthSession\(null\)/);
 });
@@ -94,7 +94,7 @@ test("registered confirmation actions continue to use the authenticated account"
 });
 
 test("guest receipt access remains order-scoped and token protected", () => {
-  assert.match(paymentSource, /"X-Guest-Checkout-Token": session\.guestAccessToken/);
+  assert.match(paymentSource, /"X-Guest-Checkout-Token": renewedGuestAccessToken \|\| session\.guestAccessToken/);
   assert.match(paymentSource, /verifiedOrderStatus/);
   assert.match(paymentSource, /session\?\.orderStatus \?\? "Awaiting confirmation"/);
   assert.match(paymentSource, /setResolvedVariant\("success"\)/);
@@ -125,7 +125,7 @@ test("guest receipt loading uses the existing signed token without putting it in
   assert.match(paymentSource, /loadPaymentReceipt\(reference, \{[\s\S]*shippingReceiptToken,[\s\S]*\}\)/);
   assert.match(paymentSource, /shippingPaymentToken: isShippingBalancePayment \? paymentIntent\.token : ""/);
   assert.match(paymentSource, /const activeShippingReceiptToken = paymentPurpose === "shipping-balance"/);
-  assert.match(paymentSource, /paymentPurpose !== "shipping-balance" && session\?\.guestAccessToken/);
+  assert.match(paymentSource, /paymentPurpose !== "shipping-balance" && \(renewedGuestAccessToken \|\| session\?\.guestAccessToken\)/);
   assert.match(paymentSource, /"X-Shipping-Receipt-Token": activeShippingReceiptToken/);
   assert.doesNotMatch(paymentSource, /shippingPaymentToken,\s*\}/);
   assert.match(serverSource, /pathname\.startsWith\("\/api\/receipts\/"\)[\s\S]*handleReceiptJson/);

@@ -1330,6 +1330,28 @@ export async function removeCartLine({
   }
 }
 
+// Do not remove unrelated cart lines or newly-added quantities when a guest returns
+// from Paystack. The per-tab receipt marker prevents repeated callback subtraction.
+export function removePurchasedGuestCartLines({ purchasedRows = [], reference, products = [] } = {}) {
+  const receiptKey = `nexus-cart-settled:${clean(reference)}`;
+  let items = loadGuestCartDraft();
+  if (!reference || readSessionJson(receiptKey, false)) {
+    return {ok:true,items:mapCartRowsToItems(items,products)};
+  }
+  const purchased = new Map();
+  for (const row of purchasedRows) {
+    const item = row.item ?? row.product ?? row;
+    const key = clean(item.cartKey ?? row.key);
+    if (key) purchased.set(key,(purchased.get(key) || 0) + Math.max(0,Number(row.quantity) || 0));
+  }
+  items = items.map(item=>({...item,quantity:item.quantity-(purchased.get(item.cartKey)||0)}))
+    .filter(item=>item.quantity>0);
+  // Mark before writing so a repeated callback cannot subtract a newly added quantity.
+  writeSessionJson(receiptKey,true);
+  saveGuestCartDraft(items);
+  return {ok:true,items:mapCartRowsToItems(items,products)};
+}
+
 export async function clearCartState({ products = [] } = {}) {
   const userResult = await getSignedInUser();
 

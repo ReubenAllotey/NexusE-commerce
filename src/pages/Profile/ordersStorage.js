@@ -321,6 +321,15 @@ export async function loadOrders({ authUser = null } = {}) {
   }
 
   const isAdmin = profile.role === "admin" && profile.status === "active";
+  if (!isAdmin && profile.role === "customer" && profile.status === "active") {
+    // The RPC uses auth.uid() and the confirmed Auth email, not supplied profile data.
+    try {
+      const { error: claimError } = await supabase.rpc("claim_paid_guest_orders");
+      if (claimError) console.warn("Guest order claim deferred:", claimError.message);
+    } catch (error) {
+      console.warn("Guest order claim deferred:", error?.message);
+    }
+  }
   let query = supabase
     .from("orders")
     .select(getOrderSelect())
