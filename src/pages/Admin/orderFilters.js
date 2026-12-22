@@ -1,3 +1,4 @@
+import { getShippingAccounting } from "../../shared/shippingPayment.js";
 import { PAYMENT_FILTERS, matchesOrderPaymentFilter } from "./orderPaymentFilters.js";
 
 const STATUS_FILTERS = [
@@ -21,11 +22,19 @@ const SHIPMENT_FILTERS = [
   { key: "both", label: "Both" },
 ];
 
+const SHIPPING_PAYMENT_FILTERS = [
+  { key: "all", label: "All shipping payments" },
+  { key: "unpaid", label: "Unpaid (owing)" },
+  { key: "partial", label: "Partially paid" },
+  { key: "paid", label: "Fully paid" },
+];
+
 export const ORDER_FILTER_FIELDS = [
   { key: "status", label: "Order status", options: STATUS_FILTERS },
   { key: "orderType", label: "Order type", options: ORDER_TYPE_FILTERS },
   { key: "payment", label: "Payment", options: PAYMENT_FILTERS },
   { key: "shipment", label: "Shipment", options: SHIPMENT_FILTERS },
+  { key: "shippingPayment", label: "Shipping payment", options: SHIPPING_PAYMENT_FILTERS },
 ];
 
 export const DEFAULT_ORDER_FILTERS = Object.freeze({
@@ -33,10 +42,11 @@ export const DEFAULT_ORDER_FILTERS = Object.freeze({
   orderType: "all",
   payment: "all",
   shipment: "all",
+  shippingPayment: "all",
 });
 
 export function countActiveOrderFilters(filters) {
-  return ORDER_FILTER_FIELDS.filter(({ key }) => filters[key] !== "all").length;
+  return ORDER_FILTER_FIELDS.filter(({ key }) => (filters[key] ?? "all") !== "all").length;
 }
 
 function normalizeText(value) {
@@ -124,6 +134,9 @@ export function filterAdminOrders(orders, query, filters = DEFAULT_ORDER_FILTERS
     if (filters.orderType !== "all" && getOrderTypeValue(order) !== filters.orderType) return false;
     if (filters.shipment !== "all" && getShipmentType(order) !== filters.shipment) return false;
     if (!matchesOrderPaymentFilter(order, filters.payment)) return false;
+    const shippingPayment = filters.shippingPayment ?? "all";
+    // Use the same item-level accounting as the shipping status in the orders table.
+    if (shippingPayment !== "all" && getShippingAccounting(order).status !== shippingPayment) return false;
     return !search || getOrderSearchBlob(order).includes(search);
   }).sort((left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0));
 }

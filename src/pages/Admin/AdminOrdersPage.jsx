@@ -1141,7 +1141,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
                   <strong className="admin-orders-filter-menu__heading">Filter orders</strong>
                   <div className="admin-orders-filter-grid">
                     {ORDER_FILTER_FIELDS.map(({ key, label, options }) => (
-                      <label key={key} className="admin-orders-filter-group">
+                      <label key={key} className={`admin-orders-filter-group${key === "shippingPayment" ? " admin-orders-filter-group--full" : ""}`}>
                         <span>{label}</span>
                         <select
                           value={draftFilters[key]}

@@ -14137,6 +14137,10 @@ body[data-theme="dark"] .profile-page .profile-pagination span {
   min-width: 0;
 }
 
+.admin-orders-filter-group--full {
+  grid-column: 1 / -1;
+}
+
 .admin-orders-filter-group > span {
   font-size: 0.72rem;
   letter-spacing: 0.08em;
