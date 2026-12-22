@@ -192,7 +192,7 @@ function verifyShippingReceiptAccessToken(token, paymentReference, orderId) {
 }
 
 function getPublicAppUrl() {
-  return (clean(process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexuse-commerce.onrender.com").replace(/\/+$/, "");
+  return (clean(process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexushubgh.com").replace(/\/+$/, "");
 }
 
 function buildOrderPaymentReminderUrl(orderId) {
@@ -5416,8 +5416,8 @@ async function sendNotificationEmailForRow(notification, delivery = {}) {
     return { ok: false, message: "The customer has no registered email address." };
   }
 
-  const appUrl = clean(process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexuse-commerce.onrender.com";
-  const actionUrl = clean(notification.action_url);
+  const appUrl = clean(process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexushubgh.com";
+  const actionUrl = clean(notification.action_url).replace(/^https:\/\/nexuse-commerce\.onrender\.com(?=\/|$)/i, appUrl.replace(/\/+$/, ""));
   const absoluteActionUrl = actionUrl.startsWith("http") ? actionUrl : `${appUrl}${actionUrl || "/profile/notifications"}`;
   const customerName = clean(profile?.full_name) || clean(notification?.recipient_name) || "Customer";
 
@@ -5686,6 +5686,42 @@ async function updateClaimedEmailJob(job, values) {
   return true;
 }
 
+// Verified payments survive browser closure and transient account/email failures.
+async function recoverGuestCheckoutFollowups() {
+  const {data: jobs, error} = await supabaseAdmin.rpc("claim_guest_checkout_followups", {p_limit:5});
+  if (error) throw error;
+  for (const job of jobs ?? []) {
+    let complete = false;
+    try {
+      const {data: payment, error: paymentError} = await supabaseAdmin.from("payments")
+        .select("id,order_id,user_id,payment_purpose,status,amount,amount_minor,currency")
+        .eq("id",job.payment_id).single();
+      if (paymentError || !payment || payment.status !== "successful" || payment.payment_purpose !== "order") throw new Error("Payment unavailable");
+      const {data: settled,error: settleError} = await supabaseAdmin.rpc("settle_paid_guest_checkout",{p_order_id:payment.order_id});
+      if (settleError || settled !== true) throw new Error("Order settlement pending");
+      const bundle = await loadOrderBundle(payment.order_id);
+      if (!bundle.ok || bundle.order?.payment_status !== "paid") throw new Error("Order not paid");
+      if (["cancelled","canceled"].includes(clean(bundle.order.status).toLowerCase())) {
+        complete = true;
+      } else {
+        let confirmation = {ok:false};
+        let account = {ok:false};
+        try { confirmation = await ensureOrderConfirmationNotification(payment,bundle.order); }
+        catch (error) { console.error("Guest confirmation deferred:",error?.code || "retryable"); }
+        try { account = await reconcileGuestAccountSetupForOrder(payment.order_id); }
+        catch (error) { console.error("Guest account setup deferred:",error?.code || "retryable"); }
+        complete = Boolean(confirmation.ok && account.ok);
+      }
+    } catch (error) {
+      console.error("Guest checkout follow-up deferred:", error?.code || "retryable");
+    }
+    const {error: finishError} = await supabaseAdmin.rpc("finish_guest_checkout_followup",{
+      p_payment_id:job.payment_id,p_lease_token:job.lease_token,p_success:complete,
+    });
+    if (finishError) console.error("Guest checkout follow-up lease update failed:",finishError.code || "unknown");
+  }
+}
+
 async function drainNotificationEmailQueue() {
   if (!isEmailQueueProcessingEnabled()) {
     return { ok: false, code: "worker_disabled", skipped: true, processed: 0 };
@@ -5697,6 +5733,11 @@ async function drainNotificationEmailQueue() {
   const testDeliveryId = getEmailQueueTestDeliveryId();
   if (testDeliveryId === null) {
     return { ok: false, code: "invalid_delivery_id", message: "The configured delivery ID is invalid; no email job was claimed.", processed: 0 };
+  }
+
+  if (!testDeliveryId) {
+    try { await recoverGuestCheckoutFollowups(); }
+    catch (error) { console.error("Guest checkout follow-up recovery failed:",error?.code || "unknown"); }
   }
 
   let adjustmentRecovery = { processed: 0 };
@@ -7362,7 +7403,7 @@ async function handleCouponRequest(req, res, action) {
         const requestKey = couponTokenHash(clean(req.socket?.remoteAddress) || "unknown");
         const issued = await couponRpc("start_coupon_guest_challenge",{p_id:id,p_email:email,p_request_key:requestKey,p_code_hash:couponCodeHash(id,code)});
         if (!issued) return sendJson(res,429,{ok:false,message:"Please wait before requesting another verification code."});
-        const sent = await sendTransactionalEmail({to:email,subject:"Nexus coupon verification code",text:"Your Nexus coupon verification code is "+code+". It expires in 10 minutes. Do not share this code."});
+        const sent = await sendTransactionalEmail({to:email,subject:"Your Nexus email verification code",text:"Your Nexus email verification code is "+code+". It expires in 10 minutes. Do not share this code."});
         if (!sent.ok) return sendJson(res,503,{ok:false,message:"We could not send your verification code. Try again shortly."});
         return sendJson(res,200,{ok:true,challengeId:id});
       }
@@ -7640,6 +7681,10 @@ async function handleInitialize(req, res) {
       return sendJson(res,503,{ok:false,message:"Unable to safely resume or start checkout. Please retry the same checkout."});
     }
 
+    if (!/^[0-9a-f]{64}$/.test(clean(body.guestCouponToken))) {
+      return sendJson(res,422,{ok:false,code:"guest_email_verification_required",message:"Verify your email in Customer information before paying."});
+    }
+
     let checkout;
     try {
       checkout = await resolveGuestCheckoutProducts(cartRows, shippingPaymentPreference);
@@ -7744,10 +7789,10 @@ async function handleInitialize(req, res) {
 
     let attempt;
     try {
-      attempt = await couponRpc("create_guest_checkout_attempt", {
+      attempt = await couponRpc("create_verified_guest_checkout_attempt", {
         p_key_hash:attemptHashes.keyHash,p_request_hash:attemptHashes.requestHash,
         p_orders:guestOrderValues,p_items:guestItems,p_email:guestEmail,
-        p_token_hash:couponQuote ? couponTokenHash(body.guestCouponToken) : "",
+        p_token_hash:couponTokenHash(body.guestCouponToken),
         p_code:couponCode,p_subtotal:couponQuote?.subtotalMinor || 0,p_discount:couponQuote?.discountMinor || 0,
         p_payment:{provider_reference:providerReference,amount_minor:Math.round(amount*100),payment_method:paymentMethod,payment_network:paymentNetwork,payment_phone_number:paymentPhoneNumber},
       });
@@ -9514,7 +9559,7 @@ function getPublicSiteOrigin(req) {
   const host = clean(req.headers["x-forwarded-host"] || req.headers.host);
   const protocol = forwardedProtocol || (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) ? "http" : "https");
 
-  return host ? `${protocol}://${host}` : "https://nexuse-commerce.onrender.com";
+  return host ? `${protocol}://${host}` : "https://nexushubgh.com";
 }
 
 function getProductSlugFromPath(pathname) {

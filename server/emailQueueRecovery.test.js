@@ -11,10 +11,10 @@ const queueMigration = fs.readFileSync(
   "utf8",
 );
 
-test("scheduled recovery invokes the existing worker without changing the allowlist", async () => {
+test("scheduled recovery invokes the existing worker on the trusted Hostinger domain", async () => {
   const calls = [];
   const result = await runEmailQueueRecovery({
-    workerUrl: "https://nexuse-commerce.onrender.com/internal/email-queue/worker",
+    workerUrl: "https://nexushubgh.com/internal/email-queue/worker",
     workerSecret: "fictional-worker-secret",
     fetchImpl: async (...args) => {
       calls.push(args);
@@ -24,7 +24,7 @@ test("scheduled recovery invokes the existing worker without changing the allowl
 
   assert.deepEqual(result, { ok: true, status: 200, processed: 0 });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "https://nexuse-commerce.onrender.com/internal/email-queue/worker");
+  assert.equal(calls[0][0], "https://nexushubgh.com/internal/email-queue/worker");
   assert.equal(calls[0][1].method, "POST");
   assert.equal(calls[0][1].headers.authorization, "Bearer fictional-worker-secret");
   assert.deepEqual(JSON.parse(calls[0][1].body), { source: "scheduled_recovery" });
@@ -44,7 +44,7 @@ test("scheduled recovery reports worker failures without retrying the request", 
   let callCount = 0;
   await assert.rejects(
     () => runEmailQueueRecovery({
-      workerUrl: "https://nexuse-commerce.onrender.com/internal/email-queue/worker",
+      workerUrl: "https://nexushubgh.com/internal/email-queue/worker",
       workerSecret: "fictional-worker-secret",
       fetchImpl: async () => {
         callCount += 1;

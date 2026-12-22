@@ -96,7 +96,7 @@ test("registered confirmation actions continue to use the authenticated account"
 test("guest receipt access remains order-scoped and token protected", () => {
   assert.match(paymentSource, /"X-Guest-Checkout-Token": renewedGuestAccessToken \|\| session\.guestAccessToken/);
   assert.match(paymentSource, /verifiedOrderStatus/);
-  assert.match(paymentSource, /session\?\.orderStatus \?\? "Awaiting confirmation"/);
+  assert.match(paymentSource, /orderStatus \? getOrderStatusLabel\(orderStatus\) : "Awaiting confirmation"/);
   assert.match(paymentSource, /setResolvedVariant\("success"\)/);
   assert.match(serverSource, /verifyGuestCheckoutAccessToken\(guestCheckoutToken, cleanReference, paymentRow\.order_id\)/);
   assert.match(serverSource, /paymentRow\.payment_purpose === "order"/);
@@ -115,7 +115,7 @@ test("expired or invalid guest access remains rejected by the existing backend g
 
 test("confirmation cannot use a payment-attempt state as the persisted order status", () => {
   assert.doesNotMatch(paymentSource, /activeOrder\?\.status \?\? session\?\.status/);
-  assert.match(paymentSource, /receiptRecord\?\.orderStatus \?\? verifiedOrderStatus/);
+  assert.match(paymentSource, /receiptRecord\?\.orderStatus \|\| verifiedOrderStatus/);
   assert.match(paymentSource, /orderStatus: serverOrder\?\.status/);
 });
 

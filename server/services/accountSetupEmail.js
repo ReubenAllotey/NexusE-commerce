@@ -36,7 +36,7 @@ export function buildGuestAccountSetupNotification(order = {}) {
 export function buildAccountSetupEmail({ customerName, actionLink, appUrl }) {
   const name = clean(customerName) || "Customer";
   const link = clean(actionLink);
-  const baseUrl = clean(appUrl).replace(/\/+$/, "") || "https://nexuse-commerce.onrender.com";
+  const baseUrl = clean(appUrl).replace(/\/+$/, "") || "https://nexushubgh.com";
   const safeLink = link || `${baseUrl}/account/set-password`;
   const subject = "Set up your Nexus Import Hub account";
   const text = `Dear ${name},\n\nYour Nexus Import Hub order was confirmed. Use the secure link below to set your account password and access your order details:\n\n${safeLink}\n\nThis link is for your account only and will expire. If you did not place this order, please contact support.\n\nNexus Import Hub\nShop Beyond Borders. We Handle the Rest.`;

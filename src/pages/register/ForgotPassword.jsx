@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 const GENERIC_MESSAGE = "If an account exists for that email, we will send password reset instructions shortly.";
 
 function ForgotPassword() {
-  const [email, setEmail] = useState("");
+  const location = useLocation();
+  const [email, setEmail] = useState(() => String(location.state?.guestCheckoutEmail ?? "").trim());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [message, setMessage] = useState("");

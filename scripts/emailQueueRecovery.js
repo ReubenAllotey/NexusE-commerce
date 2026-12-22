@@ -1,8 +1,8 @@
 import { pathToFileURL } from "node:url";
 
-const DEFAULT_WORKER_URL = "https://nexuse-commerce.onrender.com/internal/email-queue/worker";
+const DEFAULT_WORKER_URL = "https://nexushubgh.com/internal/email-queue/worker";
 const REQUEST_TIMEOUT_MS = 15_000;
-const TRUSTED_WORKER_HOST = "nexuse-commerce.onrender.com";
+const TRUSTED_WORKER_HOST = "nexushubgh.com";
 
 function clean(value) {
   return String(value ?? "").trim();
@@ -29,7 +29,7 @@ export async function runEmailQueueRecovery({
   } catch {
     throw new Error("Email queue recovery requires a valid HTTPS worker URL.");
   }
-  if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== TRUSTED_WORKER_HOST) {
+  if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== TRUSTED_WORKER_HOST || parsedUrl.port || parsedUrl.username || parsedUrl.password || parsedUrl.pathname !== "/internal/email-queue/worker" || parsedUrl.search || parsedUrl.hash) {
     throw new Error("Email queue recovery worker URL is not trusted.");
   }
 
@@ -38,6 +38,7 @@ export async function runEmailQueueRecovery({
   try {
     const response = await fetchImpl(url, {
       method: "POST",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${secret}`,
         "content-type": "application/json",

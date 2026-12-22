@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabaseClient";
-import { createOrderFromCart } from "../Profile/ordersStorage";
+import { createOrderFromCart, getOrderStatusLabel } from "../Profile/ordersStorage";
 import {
   defaultSiteBanner,
   normalizeSiteBanner,
@@ -547,13 +547,14 @@ function PaymentCheckout({
   const [couponBusy, setCouponBusy] = useState(false);
   const [guestCouponVerification, setGuestCouponVerification] = useState(null);
   const [verificationCode, setVerificationCode] = useState("");
+  const [emailMessage, setEmailMessage] = useState("");
   const couponEmail = customerEmail.trim().toLowerCase();
   const couponIdentity = authUser?.id || couponEmail;
   const couponCartKey = JSON.stringify(compactGuestCheckoutRows(checkoutCartRows));
   const validCoupon = appliedCoupon?.identity === couponIdentity && appliedCoupon?.cartKey === couponCartKey
     && appliedCoupon?.subtotalMinor === shippingMinor(checkoutTotals.subtotal) ? appliedCoupon : null;
   const couponDiscount = (validCoupon?.discountMinor || 0)/100;
-  const guestCouponToken = guestCouponVerification?.email === couponEmail ? guestCouponVerification.token : "";
+  const guestCouponToken = guestCouponVerification?.email === couponEmail && guestCouponVerification.expiresAt > Date.now() ? guestCouponVerification.token : "";
   async function couponRequest(action,payload) {
     const token = authUser?.id ? (await supabase.auth.getSession()).data?.session?.access_token : "";
     if (authUser?.id && !token) throw new Error("Please sign in again.");
@@ -568,10 +569,8 @@ function PaymentCheckout({
     try {
       if (!couponCode.trim()) throw new Error("Enter a coupon code.");
       if (!authUser?.id && !guestCouponToken) {
-        if (!isReasonableEmail(couponEmail)) throw new Error("Enter your email address above first.");
-        const result = await couponRequest("send-code",{email:couponEmail});
-        setGuestCouponVerification({email:couponEmail,challengeId:result.challengeId});
-        setCouponMessage("A six-digit verification code was sent to your email.");
+        setCouponMessage("Verify your email in Customer information first.");
+        document.getElementById("payment-email-verification")?.scrollIntoView({block:"center"});
         return;
       }
       const result = await couponRequest("quote",{code:couponCode,email:couponEmail,guestCouponToken,cartRows:compactGuestCheckoutRows(checkoutCartRows),shippingPaymentPreference});
@@ -579,15 +578,27 @@ function PaymentCheckout({
     } catch(error) { setCouponMessage(error.message); }
     finally { setCouponBusy(false); }
   }
+  async function sendGuestEmailCode() {
+    if (couponBusy) return;
+    setCouponBusy(true); setEmailMessage("");
+    try {
+      if (!isReasonableEmail(couponEmail)) throw new Error("Enter a valid email address first.");
+      const result = await couponRequest("send-code", {email:couponEmail});
+      setGuestCouponVerification({email:couponEmail,challengeId:result.challengeId});
+      setVerificationCode("");
+      setEmailMessage("Check your inbox and spam folder for your six-digit code.");
+    } catch(error) { setEmailMessage(error.message); }
+    finally { setCouponBusy(false); }
+  }
   async function verifyCouponEmail() {
     if (couponBusy) return;
-    setCouponBusy(true); setCouponMessage("");
+    setCouponBusy(true); setEmailMessage("");
     try {
       const verified = await couponRequest("verify-code",{email:couponEmail,challengeId:guestCouponVerification?.challengeId,verificationCode});
-      setGuestCouponVerification({email:couponEmail,token:verified.token}); setVerificationCode("");
-      const result = await couponRequest("quote",{code:couponCode,email:couponEmail,guestCouponToken:verified.token,cartRows:compactGuestCheckoutRows(checkoutCartRows),shippingPaymentPreference});
-      setAppliedCoupon({...result,identity:couponIdentity,cartKey:couponCartKey}); setCouponMessage("Email verified. Coupon applied to products only.");
-    } catch(error) { setCouponMessage(error.message); }
+      setGuestCouponVerification({email:couponEmail,token:verified.token,expiresAt:Date.now()+29*60*1000});
+      setVerificationCode("");
+      setEmailMessage("Email verified. You can continue to payment.");
+    } catch(error) { setEmailMessage(error.message); }
     finally { setCouponBusy(false); }
   }
   function removeCoupon() { setCouponCode(""); setAppliedCoupon(null); setCouponMessage(""); }
@@ -839,7 +850,8 @@ function PaymentCheckout({
             callbackUrl: getCallbackUrl(paymentIntent),
             guestCheckout: true,
             guestCheckoutEmail: checkoutCustomerEmail,
-            ...(validCoupon?{couponCode:validCoupon.code,couponSubtotalMinor:validCoupon.subtotalMinor,couponDiscountMinor:validCoupon.discountMinor,guestCouponToken}:{}),
+            guestCouponToken,
+            ...(validCoupon?{couponCode:validCoupon.code,couponSubtotalMinor:validCoupon.subtotalMinor,couponDiscountMinor:validCoupon.discountMinor}:{}),
             guestCheckoutName: checkoutCustomerName,
             guestCheckoutPhone: checkoutCustomerPhone,
             guestCheckoutOwnerKey: checkoutOwnerKey,
@@ -1092,6 +1104,10 @@ function PaymentCheckout({
       window.location.assign(authorizationUrl);
     } catch (checkoutError) {
       setError(checkoutError instanceof Error ? checkoutError.message : "Unable to start Paystack checkout.");
+      if (checkoutError?.code === "guest_email_verification_required" || /verify your email/i.test(checkoutError?.message || "")) {
+        setGuestCouponVerification(null); setVerificationCode(""); setEmailMessage(checkoutError.message);
+        window.setTimeout(()=>document.getElementById("payment-email-verification")?.scrollIntoView({block:"center"}),100);
+      }
       setProcessing(false);
       setIsSubmitting(false);
     }
@@ -1262,10 +1278,11 @@ function PaymentCheckout({
                             setFieldErrors((current) => ({ ...current, customerName: "" }));
                           }}
                           aria-invalid={Boolean(fieldErrors.customerName)}
+                        aria-describedby={fieldErrors.customerName ? "payment-customerName-error" : undefined}
                         autoComplete="name"
                         required
                       />
-                        {fieldErrors.customerName ? <small className="payment-field__error">{fieldErrors.customerName}</small> : null}
+                        {fieldErrors.customerName ? <small id="payment-customerName-error" className="payment-field__error">{fieldErrors.customerName}</small> : null}
                     </label>
                     <label className="payment-field">
                         <span>Phone / WhatsApp Number {!isShippingBalancePayment && <em aria-hidden="true">*</em>}</span>
@@ -1278,10 +1295,11 @@ function PaymentCheckout({
                             setFieldErrors((current) => ({ ...current, customerPhone: "" }));
                           }}
                           aria-invalid={Boolean(fieldErrors.customerPhone)}
+                        aria-describedby={fieldErrors.customerPhone ? "payment-customerPhone-error" : undefined}
                         autoComplete="tel"
                         required={!isShippingBalancePayment}
                       />
-                        {fieldErrors.customerPhone ? <small className="payment-field__error">{fieldErrors.customerPhone}</small> : null}
+                        {fieldErrors.customerPhone ? <small id="payment-customerPhone-error" className="payment-field__error">{fieldErrors.customerPhone}</small> : null}
                     </label>
                     <label className="payment-field payment-field--full">
                       <span>Email Address <em aria-hidden="true">*</em></span>
@@ -1291,16 +1309,34 @@ function PaymentCheckout({
                         value={customerEmail}
                         onChange={(event) => {
                           setCustomerEmail(event.target.value);
+                          setGuestCouponVerification(null); setVerificationCode(""); setEmailMessage("");
                           setFieldErrors((current) => ({ ...current, customerEmail: "" }));
                         }}
                         aria-invalid={Boolean(fieldErrors.customerEmail)}
+                        aria-describedby={fieldErrors.customerEmail ? "payment-customerEmail-error" : undefined}
                         autoComplete="email"
                         placeholder="e.g. customer@example.com"
                         required
                       />
-                      {fieldErrors.customerEmail ? <small className="payment-field__error">{fieldErrors.customerEmail}</small> : null}
+                      {fieldErrors.customerEmail ? <small id="payment-customerEmail-error" className="payment-field__error">{fieldErrors.customerEmail}</small> : null}
                     </label>
                   </div>
+                  {!authUser?.id && !isShippingBalancePayment && !isOrderBalancePayment && (
+                    <div id="payment-email-verification" className="checkout-email-verification">
+                      <div><strong>Verify your email {guestCouponToken ? "✓" : <em aria-hidden="true">*</em>}</strong>
+                      <p>{guestCouponToken ? "Verified for this checkout." : "This protects access to your order and account."}</p></div>
+                      {!guestCouponToken && <>
+                        {guestCouponVerification?.email === couponEmail && guestCouponVerification.challengeId && !guestCouponVerification.token ? (
+                          <div className="checkout-coupon-card__form">
+                            <input aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" value={verificationCode} onChange={e=>setVerificationCode(e.target.value.replace(/[^0-9]/g,""))}/>
+                            <button type="button" disabled={couponBusy || verificationCode.length!==6} onClick={verifyCouponEmail}>Verify code</button>
+                          </div>
+                        ) : null}
+                        <button type="button" className="checkout-email-verification__send" disabled={couponBusy} onClick={sendGuestEmailCode}>{guestCouponVerification?.challengeId ? "Resend code" : "Send verification code"}</button>
+                      </>}
+                      {emailMessage && <p role="status">{emailMessage}</p>}
+                    </div>
+                  )}
                 </section>
 
                 {isShippingBalancePayment ? (
@@ -1360,11 +1396,6 @@ function PaymentCheckout({
                   {couponBusy ? "Please wait…" : validCoupon ? "Remove" : "Apply"}
                 </button>
               </div>
-              {!authUser?.id && guestCouponVerification?.email === couponEmail && guestCouponVerification.challengeId && !guestCouponToken && <div className="checkout-coupon-card__form">
-                <input aria-label="Email verification code" autoComplete="one-time-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" value={verificationCode} onChange={e=>setVerificationCode(e.target.value.replace(/[^0-9]/g,""))}/>
-                <button type="button" disabled={couponBusy || verificationCode.length!==6} onClick={verifyCouponEmail}>Verify</button>
-              </div>}
-              {!authUser?.id && guestCouponToken && !validCoupon && <button type="button" onClick={()=>{setGuestCouponVerification(null);setVerificationCode("");setCouponMessage("Apply the coupon again to request a new verification code.");}}>Verify email again</button>}
               {couponMessage ? <p className="checkout-phase-card__message" role="status">{couponMessage}</p> : null}
               {appliedCoupon && !validCoupon && <p role="alert">Your cart or email changed. Apply the coupon again.</p>}
             </section>
@@ -1452,7 +1483,7 @@ function PaymentCheckout({
                   <div className="payment-card">
                     <div className="payment-grid">
                       <label className="payment-field">
-                        <span>Mobile Money Network</span>
+                        <span>Mobile Money Network <em aria-hidden="true">*</em></span>
                         <select value={mobileNetwork} onChange={(event) => setMobileNetwork(event.target.value)}>
                           {MOBILE_NETWORKS.map((network) => (
                             <option key={network.value} value={network.value}>
@@ -1463,7 +1494,7 @@ function PaymentCheckout({
                       </label>
 
                       <label className="payment-field">
-                        <span>Mobile Money Number</span>
+                        <span>Mobile Money Number <em aria-hidden="true">*</em></span>
                         <input
                           id="payment-mobileNumber"
                           type="tel"
@@ -1473,10 +1504,11 @@ function PaymentCheckout({
                             setFieldErrors((current) => ({ ...current, mobileNumber: "" }));
                           }}
                           aria-invalid={Boolean(fieldErrors.mobileNumber)}
+                          aria-describedby={fieldErrors.mobileNumber ? "payment-mobileNumber-error" : undefined}
                           placeholder="024 XXX XXXX"
                           autoComplete="tel"
                         />
-                        {fieldErrors.mobileNumber ? <small className="payment-field__error">{fieldErrors.mobileNumber}</small> : null}
+                        {fieldErrors.mobileNumber ? <small id="payment-mobileNumber-error" className="payment-field__error">{fieldErrors.mobileNumber}</small> : null}
                       </label>
                     </div>
 
@@ -1502,16 +1534,18 @@ function PaymentCheckout({
                       setFieldErrors((current) => ({ ...current, agreeToTerms: "" }));
                     }}
                     aria-invalid={Boolean(fieldErrors.agreeToTerms)}
+                    aria-describedby={fieldErrors.agreeToTerms ? "payment-agreeToTerms-error" : undefined}
                   />
-                  <span>{isShippingBalancePayment ? "I confirm the selected shipping payment amount." : "I confirm that my order details and delivery address are correct."}</span>
+                  <span>{isShippingBalancePayment ? "I confirm the selected shipping payment amount." : "I confirm that my order details and delivery address are correct."} <em aria-hidden="true">*</em></span>
                 </label>
-                {fieldErrors.agreeToTerms ? <p className="payment-field__error">{fieldErrors.agreeToTerms}</p> : null}
+                {fieldErrors.agreeToTerms ? <p id="payment-agreeToTerms-error" className="payment-field__error">{fieldErrors.agreeToTerms}</p> : null}
 
-                {error ? <p className="payment-error">{error}</p> : null}
+                {error ? <p className="payment-error" role="alert">{error}</p> : null}
 
                 <button type="submit" className="payment-submit" disabled={!canSubmit}>
                   {isSubmitting || processing ? "Processing Payment" : `Pay ${summaryAmount} Securely`}
                 </button>
+                <Link className="payment-inline-support" to="/contact">Need help? Contact support</Link>
               </form>
             </section>
             </section>
@@ -1604,10 +1638,11 @@ function PaymentStatusPage({
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState("");
   const [verifiedOrderStatus, setVerifiedOrderStatus] = useState("");
+  const [verifiedAmount, setVerifiedAmount] = useState(null);
   const [shippingReceiptToken, setShippingReceiptToken] = useState(() => clean(session?.shippingReceiptToken));
   const [renewedGuestAccessToken,setRenewedGuestAccessToken] = useState("");
 
-  const amount = receiptRecord?.amountPaid
+  const amount = receiptRecord?.amountPaid ?? verifiedAmount ?? session?.amount
     ?? (paymentPurpose === "shipping-balance"
       ? session?.shippingBalanceDue ?? activeOrder?.shippingTotal ?? 0
       : activeOrder?.total ?? session?.amount ?? session?.totals?.totalPrice ?? 0);
@@ -1729,6 +1764,8 @@ function PaymentStatusPage({
       }
 
       if (normalizedStatus === "success") {
+        if (serverPayment?.amount_minor != null || serverPayment?.amount != null) setVerifiedAmount(getPaymentAmountCedis(serverPayment));
+        else if (paystackData.amount != null && Number.isFinite(Number(paystackData.amount))) setVerifiedAmount(Number(paystackData.amount)/100);
         if (paymentPurpose === "order" && session?.paymentReference === reference && session?.status !== "successful") {
           if (session?.guestCheckout) {
             try {
@@ -1746,7 +1783,7 @@ function PaymentStatusPage({
             name: clean(serverOrder?.customerName || activeOrder?.customerName || session?.customerName || ""),
           });
           if (guestAccountCreated) {
-            setGuestMessage("Your order was successful. A secure password setup email will be sent to your inbox.");
+            setGuestMessage("Check your email for a secure password setup link, then sign in to track your order.");
           } else if (!guestAccountCreated) {
             setGuestMessage(
               guestInstructions || "An account already exists for this email. Sign in or use Forgot Password to track your order.",
@@ -1919,9 +1956,10 @@ function PaymentStatusPage({
   }
 
   const displayVariant = resolvedVariant;
+  const orderStatus = receiptRecord?.orderStatus || verifiedOrderStatus || activeOrder?.status || session?.orderStatus;
   const canShowOrderDetails = verificationState === "success" || Boolean(authUser?.id && activeOrder);
   const heading =
-    displayVariant === "success"
+    verificationState === "sync_pending" ? "Payment received. Finalizing your order." : displayVariant === "success"
       ? paymentPurpose === "shipping-balance"
         ? "Your shipping payment has been received."
         : "Thank you. Your order has been received."
@@ -1937,7 +1975,7 @@ function PaymentStatusPage({
       : displayVariant === "success"
       ? paymentPurpose === "shipping-balance"
         ? "Your payment has been verified and your remaining shipping balance has been updated."
-        : "Your order has been saved in your history and a receipt is ready."
+        : "Your payment is confirmed and your order has been received."
       : displayVariant === "failed"
         ? "No confirmed payment has been recorded for this order."
         : paymentPurpose === "shipping-balance"
@@ -2066,8 +2104,8 @@ function PaymentStatusPage({
           <StatusIcon variant={displayVariant} />
         </div>
 
-        <p className="payment-status-card__eyebrow">
-          {displayVariant === "success"
+        <p className="payment-status-card__eyebrow" role="status">
+          {verificationState === "sync_pending" ? "Payment verified" : displayVariant === "success"
             ? "Payment Successful"
             : displayVariant === "failed"
               ? "Payment Unsuccessful"
@@ -2106,7 +2144,7 @@ function PaymentStatusPage({
             <strong>{paymentReference}</strong>
           </div>
           <div>
-            <span>Amount Paid</span>
+            <span>{displayVariant === "success" ? "Amount paid" : "Payment amount"}</span>
             <strong>{formatGhanaCedis(amount)}</strong>
           </div>
           <div>
@@ -2119,48 +2157,30 @@ function PaymentStatusPage({
           </div>
           <div>
             <span>Order Status</span>
-            <strong>{receiptRecord?.orderStatus ?? verifiedOrderStatus ?? activeOrder?.status ?? session?.orderStatus ?? "Awaiting confirmation"}</strong>
+            <strong>{orderStatus ? getOrderStatusLabel(orderStatus) : "Awaiting confirmation"}</strong>
           </div>
         </div> : null}
 
-        {verificationError ? <p className="payment-error">{verificationError}</p> : null}
+        {verificationError && verificationState !== "sync_pending" ? <p className="payment-error" role="alert">{verificationError}</p> : null}
 
-        {guestMessage ? <p className="payment-status-card__message">{guestMessage}</p> : null}
+
         {displayVariant === "success" && accountSetupPending ? (
           <button type="button" className="payment-button payment-button--ghost" onClick={verifyPayment} disabled={verificationState === "loading"}>Retry account and email setup</button>
         ) : null}
 
-        {displayVariant === "success" && guestCredentials ? (
-          <section className="payment-guest-card" aria-label="Guest account details">
+        {displayVariant === "success" && !authUser?.id && (guestCredentials || guestMessage || session?.guestCheckout) ? (
+          <section className="payment-guest-card" aria-label="Guest account access">
             <p className="payment-guest-card__eyebrow">Account access</p>
-            <h2>Your order is ready to track</h2>
-            <div className="payment-guest-card__grid">
-              <div>
-                <span>Email address</span>
-                <strong>{guestCredentials.email}</strong>
-              </div>
-            </div>
-            <p className="payment-guest-card__note">
-              Check your email for login or password-reset instructions. You can use the address above to sign in and
-              track your order.
-            </p>
+            <h2>Track your order</h2>
+            {(guestCredentials?.email || session?.customerEmail) && <div className="payment-guest-card__grid">
+              <div><span>Email address</span><strong>{guestCredentials?.email || session?.customerEmail}</strong></div>
+            </div>}
+            <p className="payment-guest-card__note">{accountSetupPending
+              ? "Your payment is confirmed. Account and email setup is still in progress."
+              : guestMessage || "Check your inbox for account setup instructions, or sign in with your existing account."}</p>
             <div className="payment-guest-card__actions">
-              <button type="button" className="payment-button payment-button--primary" onClick={handleGuestNext}>
-                Sign in
-              </button>
-              <Link to="/register/forgot-password" className="payment-button payment-button--ghost">Request a password setup or reset link</Link>
-            </div>
-          </section>
-        ) : displayVariant === "success" && guestMessage ? (
-          <section className="payment-guest-card" aria-label="Guest account notice">
-            <p className="payment-guest-card__eyebrow">Guest checkout update</p>
-            <h2>Your order is ready to track</h2>
-            <p className="payment-guest-card__note">{guestMessage}</p>
-            <div className="payment-guest-card__actions">
-              <button type="button" className="payment-button payment-button--primary" onClick={handleGuestNext}>
-                Sign in
-              </button>
-              <Link to="/register/forgot-password" className="payment-button payment-button--ghost">Request a password setup or reset link</Link>
+              <button type="button" className="payment-button payment-button--primary" onClick={handleGuestNext}>Sign in to track order</button>
+              <Link to="/register/forgot-password" state={{guestCheckoutEmail:guestCredentials?.email || session?.customerEmail}} className="payment-button payment-button--ghost">Reset password</Link>
             </div>
           </section>
         ) : null}
@@ -2170,17 +2190,17 @@ function PaymentStatusPage({
             <button type="button" className="payment-button payment-button--primary" onClick={verifyPayment} disabled={verificationState === "loading"}>
               Check Payment Status
             </button>
-            <button type="button" className="payment-button payment-button--ghost" onClick={handleViewOrder}>
+            {authUser?.id && activeOrder && <button type="button" className="payment-button payment-button--ghost" onClick={handleViewOrder}>
               View Order
-            </button>
+            </button>}
           </div>
         ) : null}
 
         {displayVariant === "success" ? (
           <div className="payment-status-card__actions">
-            <button type="button" className="payment-button payment-button--primary" onClick={handleViewOrder}>
+            {(authUser?.id || !(guestCredentials || guestMessage || session?.guestCheckout)) && <button type="button" className="payment-button payment-button--primary" onClick={handleViewOrder}>
               View Order
-            </button>
+            </button>}
             <button type="button" className="payment-button payment-button--ghost" onClick={handleReceipt}>
               Download Receipt
             </button>
@@ -2203,6 +2223,7 @@ function PaymentStatusPage({
             </Link>
           </div>
         ) : null}
+        {displayVariant !== "failed" && <Link className="payment-inline-support" to="/contact">Need help? Contact support</Link>}
       </div>
     </main>
   );

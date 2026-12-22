@@ -40689,3 +40689,58 @@ body[data-theme="dark"] .shipment-payment-required { color: #fca5a5; }
 .shipment-payment-product img{width:44px;height:44px;object-fit:cover;border-radius:8px}
 .shipment-payment-product small{display:block}
 body[data-theme="dark"] .shipment-payment-form select,body[data-theme="dark"] .shipment-payment-form input:not([type=radio]){background:#141e30;border-color:#334155}
+
+/* Guest checkout: compact result cards and contained, touch-friendly actions. */
+.payment-status-page { box-sizing: border-box; min-width: 0; }
+.payment-status-card { box-sizing: border-box; width: 100%; min-width: 0; max-width: 720px; }
+.payment-status-card h1 { font-size: clamp(1.55rem, 4vw, 2.4rem); line-height: 1.2; }
+.payment-status-card__message { line-height: 1.5; }
+.payment-status-card__summary { gap: .65rem; }
+.payment-status-card__summary > div { min-width: 0; padding: .8rem; }
+.payment-status-card__summary strong { overflow-wrap: anywhere; font-size: .9rem; }
+.payment-status-card__summary span { letter-spacing: .05em; font-size: .7rem; }
+.payment-guest-card { background: #f4f7ff; border: 1px solid #dbe5fb; box-shadow: none; padding: 1rem; min-width: 0; }
+.payment-guest-card__grid { grid-template-columns: minmax(0, 1fr); margin-top: .8rem; }
+.payment-guest-card__grid > div { min-width: 0; padding: .75rem; }
+.payment-guest-card__grid strong { overflow-wrap: anywhere; font-size: .95rem; }
+.payment-guest-card__note { line-height: 1.5; font-size: .9rem; }
+.payment-status-card .payment-guest-card__actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem; margin-top: .85rem; }
+.payment-status-card .payment-button { box-sizing: border-box; min-height: 44px; min-width: 0; max-width: 100%; border-radius: 10px; padding: .7rem .85rem; line-height: 1.35; text-align: center; white-space: normal; overflow-wrap: anywhere; font-size: .9rem; }
+.payment-status-card .payment-button--primary { background: #2463d8; color: white; border-color: #2463d8; box-shadow: none; }
+.payment-status-card .payment-button--ghost { border: 1px solid #d4deed; color: #234b9a; background: #fff; box-shadow: none; }
+.payment-guest-card__actions .payment-button { width: 100%; }
+.payment-status-card__actions { gap: .65rem; }
+.checkout-email-verification { display: grid; gap: .65rem; margin-top: 1rem; padding: .85rem; border: 1px solid #dbe5fb; border-radius: 10px; background: #f4f7ff; min-width: 0; }
+.checkout-email-verification p { margin: .25rem 0 0; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.checkout-email-verification em { color: #ba2338; }
+.checkout-email-verification__send { justify-self: start; min-height: 44px; border: 1px solid #2463d8; border-radius: 8px; color: #2463d8; background: transparent; padding: .5rem .85rem; font-weight: 700; }
+.payment-layout > *, .payment-main > *, .payment-grid > *, .payment-field, .payment-field input, .checkout-info-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+body[data-theme="dark"] .payment-status-card .payment-guest-card, body[data-theme="dark"] .checkout-email-verification { background: #17243b; border-color: #354766; }
+body[data-theme="dark"] .payment-guest-card__grid > div, body[data-theme="dark"] .payment-status-card .payment-button--ghost { background: #202d43; border-color: #41516e; color: #d8e7ff; }
+body[data-theme="dark"] .checkout-email-verification__send { color: #a9c8ff; border-color: #668bd0; }
+@media (max-width: 720px) {
+  .payment-status-page { padding-inline: 12px; }
+  .payment-status-card { padding: 18px 14px; }
+  .payment-status-card__summary { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .payment-status-card__summary > div:nth-child(-n+2) { grid-column: 1 / -1; }
+  .payment-status-card .payment-guest-card__actions { grid-template-columns: minmax(0, 1fr); }
+  .payment-status-card__actions { margin-top: 1rem; }
+  .payment-status-card__icon { width: 54px; height: 54px; margin-inline: auto; }
+  .payment-layout { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 350px) {
+  .payment-status-card__summary { grid-template-columns: minmax(0,1fr); }
+  .checkout-email-verification .checkout-coupon-card__form { flex-direction: column; }
+}
+.payment-status-card--success .payment-status-card__icon { background: #e7f7ed; color: #187347; }
+.payment-status-card--pending .payment-status-card__icon { background: #fff2d9; color: #9a6414; }
+body[data-theme="dark"] .payment-status-card__summary > div { background: #17243b; border-color: #354766; }
+body[data-theme="dark"] .payment-status-card__summary strong, body[data-theme="dark"] .payment-guest-card__grid strong { color: #eef3fc; }
+.payment-check em, .payment-field em { color: #ba2338; font-style: normal; }
+.payment-inline-support { display: block; text-align: center; margin-top: .85rem; font-size: .85rem; color: #2456a9; }
+body[data-theme="dark"] .payment-inline-support { color: #a9c8ff; }
+@media (max-width: 720px) {
+  /* The draggable widget can cover payment and verification controls.
+     Keep support reachable through the inline links on these two pages. */
+  body:has(.payment-status-page, .checkout-card-flow) .whatsapp-widget { display: none; }
+}

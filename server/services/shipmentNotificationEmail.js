@@ -17,7 +17,7 @@ function formatCedis(value) {
 }
 
 function resolveAppUrl(appUrl) {
-  return clean(appUrl).replace(/\/+$/, "") || "https://nexuse-commerce.onrender.com";
+  return clean(appUrl).replace(/\/+$/, "") || "https://nexushubgh.com";
 }
 
 export function buildShippingPaymentRequiredEmail({

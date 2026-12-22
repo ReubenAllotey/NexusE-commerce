@@ -131,7 +131,7 @@ export function buildOrderConfirmationEmail(context, customerName, options = {})
     ? itemLines.map((item) => `<tr><td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;color:#172033"><strong>${escapeHtml(item.name)}</strong>${item.variation ? `<br><span style="font-size:12px;color:#64748b">${escapeHtml(item.variation)}</span>` : ""}</td><td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:center;color:#172033">${item.quantity}</td><td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#172033">${escapeHtml(formatGhanaCedis(item.unitPrice))}</td><td style="padding:12px 8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#172033">${escapeHtml(formatGhanaCedis(item.lineTotal))}</td></tr>`).join("")
     : `<tr><td colspan="4" style="padding:14px 8px;color:#64748b">No item details available.</td></tr>`;
   const shippingAddress = formatOrderEmailAddress(order.shipping_address_snapshot);
-  const appUrl = clean(options.appUrl || process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexuse-commerce.onrender.com";
+  const appUrl = clean(options.appUrl || process.env.PUBLIC_APP_URL || process.env.APP_URL) || "https://nexushubgh.com";
   const normalizedAppUrl = appUrl.replace(/\/+$/, "");
   const orderLink = `${normalizedAppUrl}/profile/orders`;
   const isRegisteredCustomer = Boolean(clean(order.user_id));

@@ -112,7 +112,7 @@ test("backend Pay Now URLs target the existing payment route with an order-scope
   const orderId = "order-fictional-001";
   const paymentUrl = new URL(buildOrderPaymentReminderUrl(orderId));
 
-  assert.equal(paymentUrl.origin, "https://nexuse-commerce.onrender.com");
+  assert.equal(paymentUrl.origin, "https://nexushubgh.com");
   assert.equal(paymentUrl.pathname, "/payment");
   assert.equal(paymentUrl.searchParams.get("purpose"), "order-balance");
   assert.equal(paymentUrl.searchParams.get("orderId"), orderId);

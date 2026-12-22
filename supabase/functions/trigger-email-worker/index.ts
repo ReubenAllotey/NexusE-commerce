@@ -1,4 +1,4 @@
-const DEFAULT_WORKER_URL = "https://nexuse-commerce.onrender.com/internal/email-queue/worker";
+const DEFAULT_WORKER_URL = "https://nexushubgh.com/internal/email-queue/worker";
 const REQUEST_TIMEOUT_MS = 10_000;
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -70,7 +70,7 @@ Deno.serve(async (request) => {
     return json({ ok: false, message: "Invalid webhook payload." }, 400);
   }
 
-  // The payload only wakes the worker. The Render endpoint re-reads and claims
+  // The payload only wakes the worker. The application endpoint re-reads and claims
   // due jobs from Supabase, so webhook data is never treated as send authority.
   if (!isPendingInsert(payload)) {
     return json({ ok: true, skipped: true, message: "Event was not a new pending email job." }, 202);
@@ -81,13 +81,18 @@ Deno.serve(async (request) => {
     return json({ ok: false, message: "Email worker is not configured." }, 503);
   }
 
-  const workerUrl = clean(Deno.env.get("RENDER_EMAIL_WORKER_URL")) || DEFAULT_WORKER_URL;
+  const configuredWorkerUrl = clean(Deno.env.get("EMAIL_QUEUE_WORKER_URL")) || clean(Deno.env.get("RENDER_EMAIL_WORKER_URL"));
+  // Ignore the previous production endpoint after migration to Hostinger.
+  const workerUrl = configuredWorkerUrl === "https://nexuse-commerce.onrender.com/internal/email-queue/worker"
+    ? DEFAULT_WORKER_URL : configuredWorkerUrl || DEFAULT_WORKER_URL;
+  if (workerUrl !== DEFAULT_WORKER_URL) return json({ok:false,message:"Email worker URL is not trusted."},503);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(workerUrl, {
       method: "POST",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${workerSecret}`,
         "content-type": "application/json",

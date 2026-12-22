@@ -410,7 +410,7 @@ export function buildReceiptPdfBuffer(receipt = {}, items = []) {
   page.y -= 12;
   page = addText(page, "This receipt confirms a verified payment. It does not by itself confirm delivery or completion of the order.", { size: 7.5, color: MUTED, maxChars: 100 });
   page = addText(page, "Thank you for choosing Nexus Import Hub.", { size: 8.5, color: NAVY, font: "F2" });
-  page = addText(page, "https://nexuse-commerce.onrender.com/", { size: 7.5, color: BLUE });
+  page = addText(page, "https://nexushubgh.com/", { size: 7.5, color: BLUE });
 
   const totalPages = pages.length;
   pages.forEach((entry, index) => {

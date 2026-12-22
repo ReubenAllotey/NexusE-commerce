@@ -50,7 +50,7 @@ test("only a verified terminal failed attempt can release a cancelled checkout w
 });
 test("UI applies discount before shipping payment, sends quote and binds guest token",()=>{
   assert.match(checkout,/couponSubtotalMinor:validCoupon.subtotalMinor/);
-  assert.match(checkout,/couponDiscountMinor:validCoupon.discountMinor,guestCouponToken/);
+  assert.match(checkout,/guestCouponToken,\s*\.\.\.\(validCoupon\?\{couponCode:validCoupon.code,couponSubtotalMinor:validCoupon.subtotalMinor,couponDiscountMinor:validCoupon.discountMinor/);
   assert.match(checkout,/coupon: validCoupon/);
   assert.match(checkout,/Apply or remove the coupon before paying/);
   assert.match(checkout,/checkoutTotals.amountPayableNow-estimatedCredit-couponDiscount/);

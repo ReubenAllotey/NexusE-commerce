@@ -1,5 +1,5 @@
 const endpoint =
-  "https://nexuse-commerce.onrender.com/internal/email-queue/worker";
+  "https://nexushubgh.com/internal/email-queue/worker";
 
 async function run() {
   const secret = process.env.EMAIL_QUEUE_WORKER_SECRET;
@@ -10,6 +10,7 @@ async function run() {
 
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "error",
     headers: {
       Authorization: `Bearer ${secret}`,
       "Content-Type": "application/json",

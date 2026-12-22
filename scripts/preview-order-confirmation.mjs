@@ -50,7 +50,7 @@ const context = {
   ],
 };
 context.orders = [context.order];
-const previewOptions = { appUrl: "https://nexuse-commerce.onrender.com" };
+const previewOptions = { appUrl: "https://nexushubgh.com" };
 
 const registered = buildOrderConfirmationEmail(
   { ...context, order: { ...context.order, user_id: "00000000-0000-0000-0000-000000000002" } },
