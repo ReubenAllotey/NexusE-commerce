@@ -8,6 +8,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { createRequestDiagnostics } from "./src/shared/requestDiagnostics.js";
+import { createDatabaseAvailability } from "./server/services/databaseAvailability.js";
 import { readAllPages, readByIds } from "./src/shared/pagedReads.js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
@@ -890,7 +891,8 @@ if (webPushConfigured) {
   webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 }
 
-const supabaseRequestDiagnostics = createRequestDiagnostics();
+const databaseAvailability = createDatabaseAvailability();
+const supabaseRequestDiagnostics = createRequestDiagnostics({ fetchImpl: databaseAvailability.fetch });
 const supabaseAdmin =
   normalizedSupabaseUrl && supabaseServiceRoleKey
     ? createClient(normalizedSupabaseUrl, supabaseServiceRoleKey, {
@@ -1864,11 +1866,17 @@ function startPushDeliveryWorker() {
   const schedule = () => {
     const timer = setTimeout(async () => {
       try {
-        const jobs = await runPushWorkerCycle();
-        delay = jobs === 0 ? Math.min(delay * 2, 30_000) : 5000;
+        const cooldown = databaseAvailability.retryAfterMs();
+        if (cooldown) {
+          delay = Math.max(5000, cooldown);
+        } else {
+          const jobs = await runPushWorkerCycle();
+          delay = jobs === 0 ? Math.min(delay * 2, 30_000)
+            : jobs == null ? Math.min(Math.max(delay * 2, 5000), 120_000) : 5000;
+        }
       } catch (error) {
-        delay = 5000;
-        console.error("Push delivery worker failed:", error);
+        delay = Math.min(Math.max(delay * 2, 5000), 120_000);
+        console.error("Push delivery worker failed:", error?.code || "retryable");
       }
       schedule();
     }, delay);
@@ -10183,6 +10191,32 @@ async function handleCatalogMediaMigration(req, res, historical = false) {
   }
 }
 
+// An interrupted async payment handler must not crash the server or acknowledge
+// a webhook before processing succeeds. Existing durable payment rows stay intact.
+async function runPaymentRoute(res, handler, kind) {
+  try {
+    await handler();
+  } catch {
+    console.error("Payment route interrupted:", kind);
+    if (res.headersSent) {
+      if (!res.writableEnded) res.destroy();
+      return;
+    }
+    const message = kind === "initialize"
+      ? "Checkout could not be prepared safely. If you have already paid, check your payment status or contact support before retrying."
+      : "Payment status could not be confirmed right now. Do not pay again; check the original payment status later.";
+    sendJson(res, 503, { ok: false, code: "payment_service_unavailable", message },
+      { "Cache-Control": "no-store", "Retry-After": "30" });
+  }
+}
+
+function sendCheckoutCooldown(res, cooldown) {
+  return sendJson(res, 503, {
+    ok: false, code: "checkout_temporarily_unavailable",
+    message: "Checkout is temporarily unavailable. If an order was saved, use that order to continue later. If you already paid, check your original payment status instead of paying again.",
+  }, { "Cache-Control": "no-store", "Retry-After": String(Math.ceil(cooldown / 1000)) });
+}
+
 export function createHttpServer() {
   return http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -10242,11 +10276,13 @@ export function createHttpServer() {
   }
 
   if (pathname === "/api/paystack/guest-resume" && req.method === "POST") {
-    await handleResumeGuestCheckout(req,res);
+    await runPaymentRoute(res, () => handleResumeGuestCheckout(req,res), "resume");
     return;
   }
   if (pathname === "/api/paystack/initialize" && req.method === "POST") {
-    await handleInitialize(req, res);
+    const cooldown = databaseAvailability.retryAfterMs();
+    if (cooldown) return sendCheckoutCooldown(res, cooldown);
+    await runPaymentRoute(res, () => handleInitialize(req, res), "initialize");
     return;
   }
 
@@ -10467,13 +10503,23 @@ export function createHttpServer() {
       return;
     }
 
-    const result = await runNotificationEmailWorkerCycle();
-    sendJson(res, result.ok ? 200 : 503, result);
+    const cooldown = databaseAvailability.retryAfterMs();
+    if (cooldown) {
+      return sendJson(res, 503, { ok: false, code: "database_retry_later", processed: 0 },
+        { "Retry-After": String(Math.ceil(cooldown / 1000)), "Cache-Control": "no-store" });
+    }
+    try {
+      const result = await runNotificationEmailWorkerCycle();
+      sendJson(res, result.ok ? 200 : 503, result);
+    } catch {
+      sendJson(res, 503, { ok: false, code: "worker_interrupted", processed: 0 },
+        { "Retry-After": "30", "Cache-Control": "no-store" });
+    }
     return;
   }
 
   if (pathname.startsWith("/api/paystack/verify/") && req.method === "GET") {
-    await handleVerify(req, res, pathname.replace("/api/paystack/verify/", ""));
+    await runPaymentRoute(res, () => handleVerify(req, res, pathname.replace("/api/paystack/verify/", "")), "verify");
     return;
   }
 
@@ -10493,7 +10539,7 @@ export function createHttpServer() {
   }
 
   if (pathname === "/api/paystack/webhook" && req.method === "POST") {
-    await handleWebhook(req, res);
+    await runPaymentRoute(res, () => handleWebhook(req, res), "webhook");
     return;
   }
 

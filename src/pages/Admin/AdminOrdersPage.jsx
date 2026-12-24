@@ -1,3 +1,4 @@
+import { createAutomaticRefreshPolicy } from "../../shared/automaticRefreshPolicy.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import electronicsImage from "../../assets/images/electronic-set.png";
@@ -272,6 +273,8 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
   const [paymentNoticeOverride, setPaymentNoticeOverride] = useState(false);
   const [paymentNoticeOverrideReason, setPaymentNoticeOverrideReason] = useState("");
   const ordersRefreshInFlightRef = useRef(false);
+  const refreshPolicyRef = useRef(null);
+  if (!refreshPolicyRef.current) refreshPolicyRef.current = createAutomaticRefreshPolicy();
   const shippingNoticeHistoryRequestRef = useRef(0);
 
   const session = authUser ?? loadAdminSession();
@@ -342,6 +345,8 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
     }
 
     ordersRefreshInFlightRef.current = true;
+    refreshPolicyRef.current.started();
+    let refreshSucceeded = false;
     if (!silent) {
       setOrdersRefreshing(true);
       setOrdersRefreshError("");
@@ -350,6 +355,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
     try {
       const result = await onRefreshOrders({ silent: true });
       if (result?.ok) {
+        refreshSucceeded = true;
         setOrdersRefreshError("");
       } else {
         setOrdersRefreshError(result?.message || "Unable to refresh orders.");
@@ -361,6 +367,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
       return result;
     } finally {
       ordersRefreshInFlightRef.current = false;
+      refreshPolicyRef.current.finished(refreshSucceeded);
       if (!silent) {
         setOrdersRefreshing(false);
       }
@@ -373,7 +380,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
     }
 
     const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && refreshPolicyRef.current.canRefresh()) {
         void runOrdersRefresh({ silent: true });
       }
     };

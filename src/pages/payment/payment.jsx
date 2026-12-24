@@ -1103,7 +1103,11 @@ function PaymentCheckout({
 
       window.location.assign(authorizationUrl);
     } catch (checkoutError) {
-      setError(checkoutError instanceof Error ? checkoutError.message : "Unable to start Paystack checkout.");
+      const checkoutMessage = checkoutError instanceof Error ? checkoutError.message : "Unable to start Paystack checkout.";
+      const savedOrderInterrupted = Boolean(authUser?.id && pendingOrder?.id && !isShippingBalancePayment && !isOrderBalancePayment);
+      setError(savedOrderInterrupted && !/order saved/i.test(checkoutMessage)
+        ? `${checkoutMessage} Your order ${pendingOrder.orderNumber || ""} was saved. Go to My Orders to continue with that order; do not create a new one.`
+        : checkoutMessage);
       if (checkoutError?.code === "guest_email_verification_required" || /verify your email/i.test(checkoutError?.message || "")) {
         setGuestCouponVerification(null); setVerificationCode(""); setEmailMessage(checkoutError.message);
         window.setTimeout(()=>document.getElementById("payment-email-verification")?.scrollIntoView({block:"center"}),100);
