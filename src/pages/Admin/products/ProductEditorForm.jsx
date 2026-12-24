@@ -15,6 +15,7 @@ import {
   variationNames,
 } from "./variationPresets";
 import AiProductAssistant from "./AiProductAssistant";
+import { prepareProductMedia, createProductImageUploader } from "./productMediaUpload.js";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -25,41 +26,14 @@ function readFileAsDataUrl(file) {
   });
 }
 
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Unable to decode the selected image."));
-    image.src = src;
-  });
-}
-
-async function compressImageFile(file) {
-  const originalDataUrl = await readFileAsDataUrl(file);
-
-  try {
-    const image = await loadImage(originalDataUrl);
-    const maxDimension = 1400;
-    const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
-    const width = Math.max(1, Math.round(image.width * scale));
-    const height = Math.max(1, Math.round(image.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-
-    const context = canvas.getContext("2d");
-    if (!context) {
-      return originalDataUrl;
-    }
-
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.drawImage(image, 0, 0, width, height);
-
-    return canvas.toDataURL("image/jpeg", 0.84);
-  } catch {
-    return originalDataUrl;
+async function readProductImageFile(file) {
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type.toLowerCase())) {
+    throw new Error("Select a JPEG, PNG, WebP or still GIF image.");
   }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error("Image is too large. Select an image under 8 MB.");
+  }
+  return readFileAsDataUrl(file);
 }
 
 function resolveCategoryLabel(categoryId, categoryRecords = []) {
@@ -774,10 +748,10 @@ function ProductEditorForm({
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      const src = await compressImageFile(file);
+      const src = await readProductImageFile(file);
       updateVariationCombination(combinationKey, "imageUrl", src);
-    } catch {
-      // Keep the previous combination image if processing fails.
+    } catch (error) {
+      setSubmitError(error.message || "Unable to read the selected image.");
     }
     event.target.value = "";
   };
@@ -920,10 +894,10 @@ function ProductEditorForm({
     }
 
     try {
-      const src = await compressImageFile(file);
+      const src = await readProductImageFile(file);
       handleVariationDraftOptionChange(optionId, "imageUrl", src);
-    } catch {
-      // Keep the current option image intact if the upload cannot be processed.
+    } catch (error) {
+      setSubmitError(error.message || "Unable to read the selected image.");
     }
 
     event.target.value = "";
@@ -1058,10 +1032,10 @@ function ProductEditorForm({
     }
 
     try {
-      const src = await compressImageFile(file);
+      const src = await readProductImageFile(file);
       handleVariationOptionChange(groupId, optionId, "imageUrl", src);
-    } catch {
-      // Keep the current option image intact if the upload cannot be processed.
+    } catch (error) {
+      setSubmitError(error.message || "Unable to read the selected image.");
     }
 
     event.target.value = "";
@@ -1078,13 +1052,13 @@ function ProductEditorForm({
     }
 
     try {
-      const src = await compressImageFile(file);
+      const src = await readProductImageFile(file);
       setFormData((current) => ({
         ...current,
         mainImage: src,
       }));
-    } catch {
-      // Ignore unsupported files and keep the existing image intact.
+    } catch (error) {
+      setSubmitError(error.message || "Unable to read the selected image.");
     }
     event.target.value = "";
   };
@@ -1100,7 +1074,7 @@ function ProductEditorForm({
       const images = await Promise.all(
         files.map(async (file, index) => ({
           id: `${file.name}-${file.lastModified}-${index}`,
-          src: await compressImageFile(file),
+          src: await readProductImageFile(file),
           label: file.name.replace(/\.[^/.]+$/, "") || `Sub image ${index + 1}`,
           tint: "#e8eef6",
         })),
@@ -1110,8 +1084,8 @@ function ProductEditorForm({
         ...current,
         galleryImages: [...current.galleryImages, ...images],
       }));
-    } catch {
-      // Ignore unreadable files and keep the existing gallery intact.
+    } catch (error) {
+      setSubmitError(error.message || "Unable to read the selected image.");
     }
 
     event.target.value = "";
@@ -1128,6 +1102,7 @@ function ProductEditorForm({
 
   const handleSubmit = (event) => {
     event.preventDefault();
+    if (isSaving) return;
     setSubmitError("");
 
     const invalidVariationGroup = (formData.variationGroups ?? []).find((group) => {
@@ -1178,7 +1153,12 @@ function ProductEditorForm({
 
     setIsSaving(true);
 
-    Promise.resolve(onSubmit({ ...formData, clearInactiveCombinations }))
+    const upload = createProductImageUploader({
+      getAccessToken: async () => (await supabase.auth.getSession()).data?.session?.access_token,
+    });
+    // Keep the editor state intact if any upload fails; never fall back to embedded images.
+    prepareProductMedia({ ...formData, clearInactiveCombinations }, { upload })
+      .then((prepared) => onSubmit(prepared))
       .then((result) => {
         if (result && result.ok === false) {
           setSubmitError(result.message || "Unable to save the product.");
@@ -1515,7 +1495,7 @@ function ProductEditorForm({
 
         <Field fullWidth>
           <span>Main Image</span>
-          <input type="file" accept="image/*" onChange={handleMainImageChange} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleMainImageChange} />
           <small className="admin-product-form__hint">
             Upload an image from your phone or computer.
           </small>
@@ -1534,7 +1514,7 @@ function ProductEditorForm({
 
         <Field fullWidth>
           <span>Sub Images</span>
-          <input type="file" accept="image/*" multiple onChange={handleGalleryChange} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={handleGalleryChange} />
           <small className="admin-product-form__hint">
             Add multiple gallery images so the product page can show extra angles and details.
           </small>
@@ -1725,7 +1705,7 @@ function ProductEditorForm({
                             <span>Image</span>
                             <input
                               type="file"
-                              accept="image/*"
+                              accept="image/jpeg,image/png,image/webp,image/gif"
                               onChange={(event) => handleVariationOptionImageChange(group.id, option.id, event)}
                             />
                           </label>
@@ -1844,7 +1824,7 @@ function ProductEditorForm({
                       <div className="admin-product-form__variation-combination-media">
                         {combination.imageUrl ? <img className="admin-product-form__variation-combination-image" src={combination.imageUrl} alt="Combination preview" /> : <div className="admin-product-form__variation-combination-placeholder">No image selected</div>}
                         <label className="admin-product-form__button admin-product-form__button--ghost" htmlFor={`combination-image-${combination.id}`}>{combination.imageUrl ? "Change image" : "Upload image"}</label>
-                        <input id={`combination-image-${combination.id}`} className="admin-product-form__variation-file-input" type="file" accept="image/*" onChange={(event) => handleCombinationImageChange(combination.combinationKey, event)} />
+                        <input id={`combination-image-${combination.id}`} className="admin-product-form__variation-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => handleCombinationImageChange(combination.combinationKey, event)} />
                         {combination.imageUrl ? <button type="button" className="admin-product-form__button admin-product-form__button--ghost" onClick={() => updateVariationCombination(combination.combinationKey, "imageUrl", "")}>Remove image</button> : null}
                       </div>
                       </> : <p className="admin-product-form__hint">Not selected for sale. Select this combination to add its price and product details.</p>}
@@ -2078,7 +2058,7 @@ function ProductEditorForm({
                           <span>Option image</span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
                             onChange={(event) => handleVariationDraftOptionImageChange(option.id, event)}
                           />
                         </label>
@@ -2231,8 +2211,7 @@ function ProductEditorForm({
       </div>
 
       <p className="admin-product-form__note">
-        Leave shipping fee blank to mark it as pending. Uploaded images are stored with the product
-        record so the storefront can render them right away.
+        Leave shipping fee blank to mark it as pending. Product images are optimized and stored separately when you save.
       </p>
 
       {generateError ? <p className="admin-product-form__error">{generateError}</p> : null}
@@ -2253,7 +2232,7 @@ function ProductEditorForm({
         >
           Cancel
         </button>
-        <button type="submit" className="admin-product-form__button admin-product-form__button--primary">
+        <button type="submit" disabled={isSaving} className="admin-product-form__button admin-product-form__button--primary">
           {isSaving ? "Saving..." : submitLabel}
         </button>
       </div>

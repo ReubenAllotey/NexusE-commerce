@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
+import { mediaDatabase } from "./server/services/mediaDatabase.js";
+import { MediaError, readMediaBody, optimizeProductImage, mediaAssetPath, getMediaAssetId } from "./server/services/productMedia.js";
 import { isPushQueueEnabled } from "./server/pushWorkerConfig.js";
 import { analyzeProduct } from "./server/services/aiProductService.js";
 import { buildOrderConfirmationEmail } from "./server/services/orderConfirmationEmail.js";
@@ -10099,6 +10101,51 @@ async function handleStatic(req, res, pathname) {
   sendText(res, 404, "Not Found");
 }
 
+// Product media is public catalog content only; never upload customer documents here.
+let activeMediaUploads = 0;
+async function handleProductMediaUpload(req, res) {
+  const admin = await getActiveAdminForRequest(req);
+  if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." });
+  if (isDatabaseResetModeEnabled()) return sendDatabaseResetUnavailable(res);
+  if (activeMediaUploads >= 2) return sendJson(res, 429, { ok: false, message: "Image processing is busy. Please try again." });
+  activeMediaUploads++;
+  try {
+    const input = await readMediaBody(req);
+    const asset = await optimizeProductImage(input);
+    await mediaDatabase.storeAsset(asset);
+    return sendJson(res, 201, { ok: true, url: mediaAssetPath(asset.assetId), width: asset.width, height: asset.height, byteLength: asset.byteLength }, { "Cache-Control": "no-store" });
+  } catch (error) {
+    return sendJson(res, error instanceof MediaError ? error.status : 503, {
+      ok: false,
+      message: error instanceof MediaError ? error.message : "Image storage is unavailable. The product was not saved. Please retry.",
+    }, { "Cache-Control": "no-store" });
+  } finally {
+    activeMediaUploads--;
+  }
+}
+
+async function serveProductMedia(req, res, assetId) {
+  try {
+    const tag = `"${assetId}"`;
+    const notModified = (req.headers["if-none-match"] ?? "").split(",").some((value) => value.trim() === tag || value.trim() === `W/${tag}` || value.trim() === "*");
+    const metadataOnly = req.method === "HEAD" || notModified;
+    const asset = await mediaDatabase.getAsset(assetId, { metadataOnly });
+    if (!asset) return sendJson(res, 404, { ok: false, message: "Image not found." }, { "Cache-Control": "no-store" });
+    const headers = {
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "ETag": tag,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Type": "image/webp",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+    };
+    if (notModified) { res.writeHead(304, headers); return res.end(); }
+    res.writeHead(200, { ...headers, "Content-Length": asset.byte_length });
+    return res.end(req.method === "HEAD" ? undefined : asset.content);
+  } catch {
+    return sendJson(res, 503, { ok: false, message: "Image temporarily unavailable." }, { "Cache-Control": "no-store" });
+  }
+}
+
 export function createHttpServer() {
   return http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -10107,6 +10154,23 @@ export function createHttpServer() {
   if (req.method === "OPTIONS") {
     sendText(res, 204, "");
     return;
+  }
+
+  if (pathname === "/api/admin/media/upload" && req.method === "POST") {
+    await handleProductMediaUpload(req, res);
+    return;
+  }
+  const mediaAssetId = getMediaAssetId(pathname);
+  if (mediaAssetId && ["GET", "HEAD"].includes(req.method)) {
+    await serveProductMedia(req, res, mediaAssetId);
+    return;
+  }
+
+  if (pathname === "/api/admin/media/status" && req.method === "GET") {
+    const admin = await getActiveAdminForRequest(req);
+    if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." }, { "Cache-Control": "no-store" });
+    const status = await mediaDatabase.status();
+    return sendJson(res, status.ok ? 200 : 503, status, { "Cache-Control": "no-store" });
   }
 
   if (pathname === "/api/runtime/database-reset-mode" && req.method === "GET") {
