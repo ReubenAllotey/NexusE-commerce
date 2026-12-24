@@ -40748,3 +40748,59 @@ body[data-theme="dark"] .payment-inline-support { color: #a9c8ff; }
      Keep support reachable through the inline links on these two pages. */
   body:has(.payment-status-page, .checkout-card-flow) .whatsapp-widget { display: none; }
 }
+
+/* Edge-to-edge product photography. Preserve the original shot when a
+   square crop would cut too much off, using a soft photo-matched backdrop. */
+.product-card .catalog-card-visual,
+.shop-card .catalog-card-visual {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.product-card .catalog-card-visual .catalog-card-visual__backdrop,
+.shop-card .catalog-card-visual .catalog-card-visual__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(20px) saturate(.85);
+  transform: scale(1.18);
+  opacity: .92;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.product-card .catalog-card-visual .catalog-card-visual__image,
+.shop-card .catalog-card-visual .catalog-card-visual__image {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
+  transform: none;
+  padding: 0;
+}
+
+.product-card .catalog-card-visual .catalog-card-visual__image--cover,
+.shop-card .catalog-card-visual .catalog-card-visual__image--cover {
+  object-fit: cover;
+}
+
+@media (max-width: 480px) {
+  .product-card .catalog-card-visual .catalog-card-visual__backdrop,
+  .shop-card .catalog-card-visual .catalog-card-visual__backdrop {
+    filter: blur(12px) saturate(.85);
+  }
+}

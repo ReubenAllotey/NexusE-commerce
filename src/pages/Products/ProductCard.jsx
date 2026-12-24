@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   getProductPurchaseMeta,
@@ -8,6 +8,7 @@ import {
   slugify,
 } from "./productData";
 import UnavailableStockButton from "./UnavailableStockButton";
+import { getCardImageFit } from "./cardImageFit";
 
 const FALLBACK_IMAGE =
   "data:image/svg+xml;charset=UTF-8," +
@@ -70,6 +71,8 @@ function ProductCard({
   const activePrice = resolveProductPrice(item, []);
   const activeCompareAt = resolveProductCompareAt(item, []);
   const activeImage = item.image || item.primaryImageUrl || FALLBACK_IMAGE;
+  const [loadedImage, setLoadedImage] = useState(null);
+  const imageFit = loadedImage?.source === activeImage ? loadedImage.fit : "pending";
   const detailHref = getProductPath(item.slug ?? slugify(item.name));
   const availabilityMeta = getProductPurchaseMeta(item);
 
@@ -109,14 +112,30 @@ function ProductCard({
 
         <Link
           to={detailHref}
-          className={`${prefix}__media-link`}
+          className={`${prefix}__media-link catalog-card-visual`}
           aria-label={`Open ${item.name}`}
         >
+          {imageFit === "contain" ? (
+            <img
+              src={activeImage}
+              alt=""
+              aria-hidden="true"
+              className="catalog-card-visual__backdrop"
+              loading="lazy"
+              decoding="async"
+            />
+          ) : null}
           <img
             src={activeImage}
             alt={item.name}
-            className={item.imageClassName ?? ""}
+            className={`catalog-card-visual__image catalog-card-visual__image--${imageFit}`}
             loading="lazy"
+            decoding="async"
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              setLoadedImage({ source: activeImage, fit: getCardImageFit(naturalWidth, naturalHeight) });
+            }}
+            onError={() => setLoadedImage(null)}
           />
         </Link>
         {!compact && availabilityMeta.outOfStock ? (
