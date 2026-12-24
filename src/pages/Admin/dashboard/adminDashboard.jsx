@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { supabase } from "../../../lib/supabaseClient";
+import { supabase, getSupabaseRequestDiagnostics } from "../../../lib/supabaseClient";
 import { loadAdminSession } from "../Auth/adminAuthStorage";
 import {
   formatDateTime,
@@ -106,9 +106,10 @@ function AdminDashboard({
 }) {
   const navigate = useNavigate();
   const session = loadAdminSession();
-  const { products: liveProducts } = useProducts();
+  const { products: liveProducts } = useProducts({ summary: true });
   const { records: categoryRecords } = useCategoryRecords();
   const [customerCount, setCustomerCount] = useState(null);
+  const [diagnostics, setDiagnostics] = useState(null);
   const productMetrics = getProductMetrics(liveProducts);
   const categoryMetrics = getCategoryMetrics(categoryRecords);
   const orderMetrics = getOrderMetrics(orders);
@@ -121,24 +122,9 @@ function AdminDashboard({
     let isMounted = true;
 
     const loadCustomerCount = async () => {
-      const { data: profiles, error } = await supabase
-        .from("profiles")
-        .select("id, role, account_type");
-
-      if (isMounted) {
-        const registeredCustomers = (profiles ?? []).filter((profile) => {
-          const role = String(profile.role ?? "").trim().toLowerCase();
-          const accountType = String(profile.account_type ?? "").trim().toLowerCase();
-
-          // Treat legacy null values as customer/member defaults, but never count admins or guests.
-          return (
-            (role === "customer" || role === "") &&
-            (accountType === "member" || accountType === "")
-          );
-        });
-
-        setCustomerCount(error ? null : registeredCustomers.length);
-      }
+      const { count, error } = await supabase.from("profiles")
+        .select("id", { count: "exact", head: true }).eq("role", "customer").eq("account_type", "member");
+      if (isMounted) setCustomerCount(error || count == null ? null : count);
     };
 
     void loadCustomerCount();
@@ -352,6 +338,22 @@ function AdminDashboard({
               )}
             </section>
           </div>
+
+          <details className="admin-dashboard-panel">
+            <summary>Database request diagnostics</summary>
+            <p>Requests made from this browser tab since it opened. This is not your total Supabase egress quota.</p>
+            <button type="button" className="admin-button admin-button--secondary" onClick={() => setDiagnostics(getSupabaseRequestDiagnostics())}>Refresh request counts</button>
+            {diagnostics ? (
+              <div aria-live="polite">
+                <p><strong>{diagnostics.requests}</strong> requests since {formatDateTime(diagnostics.startedAt)}.</p>
+                {Object.entries(diagnostics.buckets).map(([key, row]) => (
+                  <p key={key}>{key.replace(":", " · ")}: {row.requests} requests, {row.failures} failed.
+                    {row.responsesWithLength > 0 ? ` Known response size: ${(row.knownResponseBytes / 1024).toFixed(1)} KB.` : " Response size unavailable."}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </details>
 
           <section className="admin-dashboard-panel admin-dashboard-quick-actions" aria-labelledby="quick-actions-title">
             <div className="admin-dashboard-panel__header">

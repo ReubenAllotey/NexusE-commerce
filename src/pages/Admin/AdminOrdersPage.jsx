@@ -378,7 +378,7 @@ function AdminOrdersPage({ orders = [], authUser = null, onRefreshOrders = null,
       }
     };
 
-    const interval = window.setInterval(refreshIfVisible, 30_000);
+    const interval = window.setInterval(refreshIfVisible, 90_000);
     document.addEventListener("visibilitychange", refreshIfVisible);
 
     return () => {

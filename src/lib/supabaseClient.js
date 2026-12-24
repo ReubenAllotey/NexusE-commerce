@@ -1,4 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
+import { createRequestDiagnostics } from "../shared/requestDiagnostics";
+
+const requestDiagnostics = createRequestDiagnostics();
+export const getSupabaseRequestDiagnostics = requestDiagnostics.snapshot;
 
 function normalizeSupabaseBaseUrl(value) {
   const raw = String(value ?? "").trim();
@@ -186,6 +190,7 @@ function createMissingSupabaseClient() {
 
 export const supabase = hasSupabaseConfig
   ? createClient(supabaseUrl, supabaseAnonKey, {
+      global: { fetch: requestDiagnostics.fetch },
       auth: {
         persistSession: true,
         autoRefreshToken: true,
@@ -202,6 +207,7 @@ export const supabase = hasSupabaseConfig
 export function createPasswordRecoveryClient() {
   if (!hasSupabaseConfig) return createMissingSupabaseClient();
   return createClient(supabaseUrl, supabaseAnonKey, {
+    global: { fetch: requestDiagnostics.fetch },
     auth: {
       storageKey: "nexus-password-recovery",
       persistSession: false,

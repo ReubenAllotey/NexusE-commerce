@@ -4,6 +4,7 @@ const categories = [{ id: "synthetic-category", name: "Synthetic", slug: "synthe
 const categoryQuery = {
   select() { return categoryQuery; },
   order() { return categoryQuery; },
+  range() { return categoryQuery; },
   then(resolve, reject) { return Promise.resolve({ data: categories, error: null }).then(resolve, reject); },
 };
 

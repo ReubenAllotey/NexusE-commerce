@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { readAllPages, readByIds } from "../../shared/pagedReads";
+import { createAuthScopedReadCache } from "../../shared/authScopedReadCache";
 
 import booksPlaceholder from "../../assets/images/electronic-set.png";
 import beautyPlaceholder from "../../assets/images/Woman.jpg";
@@ -48,7 +50,10 @@ export const PRODUCT_SHIPPING_METHOD_OPTIONS = [
   },
 ];
 
-const PRODUCT_SELECT = "*";
+const PRODUCT_SELECT = "id,category_id,subcategory_label,slug,name,series,brand,sold_by,price,compare_at,rating,review_count,badge,stock_status,availability_type,estimated_arrival,preorder_terms,description,overview,primary_image_url,shipping_fee,shipping_fee_status,shipping_method,status,source,created_at,updated_at,deleted_at";
+const CATALOG_SELECT = PRODUCT_SELECT.split(",").filter((column) => column !== "overview").join(",");
+const productReadCache = createAuthScopedReadCache({ ttlMs: 30_000, maxEntries: 32 });
+export const invalidateProductCache = () => productReadCache.invalidate();
 const CATEGORY_SELECT = "id,name,slug,parent_id,status,deleted_at";
 const CHILD_SELECT = "id,product_id,image_url,display_order,created_at";
 const COLOR_SELECT = "id,product_id,color_name,display_order";
@@ -933,177 +938,43 @@ function normalizeNumericList(values = []) {
 }
 
 async function queryCategoriesByIds(categoryIds = []) {
-  const ids = [...new Set(categoryIds.filter(Boolean))];
-
-  if (ids.length === 0) {
-    return [];
-  }
-
-  const { data, error } = await supabase
-    .from("categories")
-    .select(CATEGORY_SELECT)
-    .in("id", ids)
-    .order("display_order", { ascending: true })
-    .order("name", { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  return Array.isArray(data) ? data : [];
+  return readByIds(categoryIds, (ids) => supabase.from("categories").select(CATEGORY_SELECT)
+    .in("id", ids).order("display_order", { ascending: true }).order("name", { ascending: true })
+    .order("id", { ascending: true }));
 }
 
-async function queryProductBundleRows({ slug = "", includeDeleted = false } = {}) {
-  let query = supabase
-    .from("products")
-    .select(PRODUCT_SELECT)
-    .order("created_at", { ascending: true })
-    .order("name", { ascending: true });
-
-  if (slug) {
-    query = query.eq("slug", slug);
-  }
-
-  if (!includeDeleted) {
-    query = query.eq("status", "active").is("deleted_at", null);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    throw error;
-  }
-
-  const productRows = Array.isArray(data) ? data : [];
+async function queryProductBundleRows({ slug = "", includeDeleted = false, summary = false } = {}) {
+  const productRows = await readAllPages(() => {
+    let query = supabase.from("products").select(summary ? CATALOG_SELECT : PRODUCT_SELECT)
+      .order("created_at", { ascending: true }).order("name", { ascending: true }).order("id", { ascending: true });
+    if (slug) query = query.eq("slug", slug);
+    if (!includeDeleted) query = query.eq("status", "active").is("deleted_at", null);
+    return query;
+  });
   const productIds = productRows.map((row) => row.id).filter(Boolean);
   const categoryIds = productRows.map((row) => row.category_id).filter(Boolean);
-
+  const children = (table, select, { ids = productIds, key = "product_id", sort = "display_order", timestamp = false } = {}) =>
+    readByIds(ids, (chunk) => {
+      let query = supabase.from(table).select(select).in(key, chunk).order(sort, { ascending: true });
+      if (timestamp) query = query.order("created_at", { ascending: true });
+      return query.order("id", { ascending: true });
+    });
   const [categories, images, colors, sizes, features, perks, variationGroups, variationCombinations] = await Promise.all([
     queryCategoriesByIds(categoryIds),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_images")
-          .select(CHILD_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .order("created_at", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_colors")
-          .select(COLOR_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_sizes")
-          .select(SIZE_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_features")
-          .select(FEATURE_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_perks")
-          .select(PERK_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_variation_groups")
-          .select(VARIATION_GROUP_SELECT)
-          .in("product_id", productIds)
-          .order("display_order", { ascending: true })
-          .order("created_at", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          }),
-    productIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("product_variation_combinations")
-          .select(VARIATION_COMBINATION_SELECT)
-          .in("product_id", productIds)
-          .order("combination_key", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError && /does not exist|schema cache|relation/i.test(String(childError.message ?? childError))) {
-              return [];
-            }
-            if (childError) {
-              throw childError;
-            }
-            return Array.isArray(childData) ? childData : [];
-          }),
+    summary ? [] : children("product_images", CHILD_SELECT, { timestamp: true }),
+    children("product_colors", COLOR_SELECT),
+    children("product_sizes", SIZE_SELECT),
+    summary ? [] : children("product_features", FEATURE_SELECT),
+    summary ? [] : children("product_perks", PERK_SELECT),
+    children("product_variation_groups", VARIATION_GROUP_SELECT, { timestamp: true }),
+    children("product_variation_combinations", VARIATION_COMBINATION_SELECT, { sort: "combination_key" }).catch((error) => {
+      if (/does not exist|schema cache|relation/i.test(String(error.message ?? error))) return [];
+      throw error;
+    }),
   ]);
-
-  const variationGroupIds = Array.isArray(variationGroups)
-    ? variationGroups.map((group) => group.id).filter(Boolean)
-    : [];
-
-  const variationOptions =
-    productIds.length === 0 || variationGroupIds.length === 0
-      ? []
-      : await supabase
-          .from("product_variation_options")
-          .select(VARIATION_OPTION_SELECT)
-          .in("group_id", variationGroupIds)
-          .order("display_order", { ascending: true })
-          .order("created_at", { ascending: true })
-          .then(({ data: childData, error: childError }) => {
-            if (childError) {
-              throw childError;
-            }
-
-            return Array.isArray(childData) ? childData : [];
-          });
+  const variationOptions = await children("product_variation_options", VARIATION_OPTION_SELECT, {
+    ids: variationGroups.map((group) => group.id), key: "group_id", timestamp: true,
+  });
 
   const categoryById = buildBundleLookup(categories, "id");
   const imagesByProductId = new Map();
@@ -1184,7 +1055,9 @@ async function queryProductBundleRows({ slug = "", includeDeleted = false } = {}
 
 export async function loadProducts(options = {}) {
   try {
-    return await queryProductBundleRows(options);
+    const { includeDeleted = false, summary = false, forceRefresh = false, slug = "" } = options;
+    return await productReadCache.read(JSON.stringify({ includeDeleted, summary, slug }),
+      () => queryProductBundleRows({ includeDeleted, summary, slug }), { force: forceRefresh });
   } catch (error) {
     return mapDbError(error, "Unable to load products.");
   }
@@ -1198,7 +1071,8 @@ export async function loadProductBySlug(slug, options = {}) {
   }
 
   try {
-    const result = await queryProductBundleRows({ ...options, slug: safeSlug });
+    const result = await loadProducts({ ...options, summary: false, slug: safeSlug });
+    if (!result.ok) return result;
     const product = result.products?.[0] ?? null;
 
     if (!product) {
@@ -1978,90 +1852,95 @@ export async function saveProductBundle(payload = {}) {
     return result;
   }
 
-  const savedProduct = result?.data?.product ?? null;
-  const productId = cleanText(savedProduct?.id);
+  // Even if a later variation or availability write fails, the initial product write may have succeeded.
+  try {
+    const savedProduct = result?.data?.product ?? null;
+    const productId = cleanText(savedProduct?.id);
 
-  if (!productId) {
-    return result;
-  }
-
-  if (Array.isArray(normalizedPayload.variationCombinations) && result?.data?.variationCombinationsSaved !== true) {
-    const combinationsToSave = Array.isArray(result?.data?.convertedVariationCombinations)
-      ? result.data.convertedVariationCombinations
-      : normalizedPayload.variationCombinations;
-    const combinationPayload = await remapSavedProductCombinations(
-      productId,
-      combinationsToSave,
-    );
-    if (!combinationPayload.ok) {
-      return combinationPayload;
+    if (!productId) {
+      return result;
     }
 
-    const combinationResult = await queryRpc("save_product_variation_combinations", {
+    if (Array.isArray(normalizedPayload.variationCombinations) && result?.data?.variationCombinationsSaved !== true) {
+      const combinationsToSave = Array.isArray(result?.data?.convertedVariationCombinations)
+        ? result.data.convertedVariationCombinations
+        : normalizedPayload.variationCombinations;
+      const combinationPayload = await remapSavedProductCombinations(
+        productId,
+        combinationsToSave,
+      );
+      if (!combinationPayload.ok) {
+        return combinationPayload;
+      }
+
+      const combinationResult = await queryRpc("save_product_variation_combinations", {
+        p_product_id: productId,
+        p_combinations: combinationPayload.combinations,
+      });
+
+      if (!combinationResult.ok && normalizedPayload.variationCombinations.length > 0) {
+        return {
+          ...combinationResult,
+          message: /does not exist|schema cache|function/i.test(String(combinationResult.message ?? ""))
+            ? "Product saved, but combined variations require the unapplied variation combinations migration."
+            : combinationResult.message,
+        };
+      }
+    }
+
+    const productPayload = normalizedPayload?.product ?? {};
+    const availabilityType = normalizeAvailabilityType(
+      productPayload.availabilityType
+      ?? productPayload.availability_type
+      ?? savedProduct?.availability_type
+      ?? "ready_stock",
+    );
+    const estimatedArrival = availabilityType === "preorder"
+      ? normalizeOptionalText(
+          productPayload.estimatedArrival
+          ?? productPayload.estimated_arrival
+          ?? savedProduct?.estimated_arrival,
+        )
+      : null;
+    const preorderTerms = availabilityType === "preorder"
+      ? normalizeOptionalText(
+          productPayload.preorderTerms
+          ?? productPayload.preorder_terms
+          ?? savedProduct?.preorder_terms,
+        )
+      : null;
+
+    const { error } = await supabase.rpc("set_product_availability", {
       p_product_id: productId,
-      p_combinations: combinationPayload.combinations,
+      p_availability_type: availabilityType,
+      p_estimated_arrival: estimatedArrival,
+      p_preorder_terms: preorderTerms,
     });
 
-    if (!combinationResult.ok && normalizedPayload.variationCombinations.length > 0) {
-      return {
-        ...combinationResult,
-        message: /does not exist|schema cache|function/i.test(String(combinationResult.message ?? ""))
-          ? "Product saved, but combined variations require the unapplied variation combinations migration."
-          : combinationResult.message,
-      };
+    if (error) {
+      return mapDbError(error, "Unable to update the product availability.");
     }
+
+    return {
+      ...result,
+      data: result?.data
+        ? {
+            ...result.data,
+            product: {
+              ...(result.data.product ?? {}),
+              availability_type: availabilityType,
+              availabilityType,
+              estimated_arrival: estimatedArrival,
+              estimatedArrival,
+              preorder_terms: preorderTerms,
+              preorderTerms,
+            },
+          }
+        : result.data,
+    };
+  } finally {
+    invalidateProductCache();
   }
-
-  const productPayload = normalizedPayload?.product ?? {};
-  const availabilityType = normalizeAvailabilityType(
-    productPayload.availabilityType
-    ?? productPayload.availability_type
-    ?? savedProduct?.availability_type
-    ?? "ready_stock",
-  );
-  const estimatedArrival = availabilityType === "preorder"
-    ? normalizeOptionalText(
-        productPayload.estimatedArrival
-        ?? productPayload.estimated_arrival
-        ?? savedProduct?.estimated_arrival,
-      )
-    : null;
-  const preorderTerms = availabilityType === "preorder"
-    ? normalizeOptionalText(
-        productPayload.preorderTerms
-        ?? productPayload.preorder_terms
-        ?? savedProduct?.preorder_terms,
-      )
-    : null;
-
-  const { error } = await supabase.rpc("set_product_availability", {
-    p_product_id: productId,
-    p_availability_type: availabilityType,
-    p_estimated_arrival: estimatedArrival,
-    p_preorder_terms: preorderTerms,
-  });
-
-  if (error) {
-    return mapDbError(error, "Unable to update the product availability.");
-  }
-
-  return {
-    ...result,
-    data: result?.data
-      ? {
-          ...result.data,
-          product: {
-            ...(result.data.product ?? {}),
-            availability_type: availabilityType,
-            availabilityType,
-            estimated_arrival: estimatedArrival,
-            estimatedArrival,
-            preorder_terms: preorderTerms,
-            preorderTerms,
-          },
-        }
-      : result.data,
-  };
 }
 
 export async function setProductDeletedAt(productId, deletedAt = new Date().toISOString()) {
@@ -2071,10 +1950,9 @@ export async function setProductDeletedAt(productId, deletedAt = new Date().toIS
     return createResult(false, { message: "Product id is required." });
   }
 
-  return queryRpc("set_product_deleted_at", {
-    p_product_id: product_id,
-    p_deleted_at: deletedAt,
-  });
+  const result = await queryRpc("set_product_deleted_at", { p_product_id: product_id, p_deleted_at: deletedAt });
+  if (result.ok) invalidateProductCache();
+  return result;
 }
 
 export async function restoreProductRecord(productId) {
@@ -2084,7 +1962,9 @@ export async function restoreProductRecord(productId) {
     return createResult(false, { message: "Product id is required." });
   }
 
-  return queryRpc("restore_product", { p_product_id: product_id });
+  const result = await queryRpc("restore_product", { p_product_id: product_id });
+  if (result.ok) invalidateProductCache();
+  return result;
 }
 
 export async function setProductStockStatus(productId, stockStatus) {
@@ -2108,180 +1988,98 @@ export async function setProductStockStatus(productId, stockStatus) {
     return mapDbError(error, "Unable to update the product stock status.");
   }
 
+  invalidateProductCache();
   return createResult(true, { data });
 }
 
 export function useProducts(options = {}) {
   const includeDeleted = Boolean(options.includeDeleted);
-  const optionsKey = useMemo(() => JSON.stringify({ includeDeleted }), [includeDeleted]);
-  const [state, setState] = useState({
-    products: [],
-    loading: true,
-    error: null,
-    message: "",
-  });
+  const summary = Boolean(options.summary) && !includeDeleted;
+  const enabled = options.enabled !== false;
+  const refreshKey = options.refreshKey ?? "";
+  const previousRefreshKey = useRef(refreshKey);
+  const [state, setState] = useState({ products: [], loading: enabled, error: null, message: "" });
   const requestIdRef = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setState((current) => ({
-      ...current,
-      loading: true,
-      error: null,
-      message: "",
-    }));
-
-    const result = await loadProducts({ includeDeleted });
-
-    if (requestIdRef.current !== requestId) {
-      return result;
+  const run = useCallback(async ({ forceRefresh = false, clear = false, silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    await Promise.resolve();
+    if (requestId !== requestIdRef.current) return createResult(false, { message: "Product load superseded." });
+    if (!enabled) {
+      setState({ products: [], loading: false, error: null, message: "" });
+      return createResult(true, { products: [] });
     }
-
-    setState({
-      products: result.ok ? result.products ?? [] : [],
-      loading: false,
-      error: result.ok ? null : result.error ?? null,
-      message: result.ok ? "" : result.message ?? "",
-    });
-
+    if (!silent || clear) setState((current) => ({ ...current, ...(clear ? { products: [] } : {}), loading: true, error: null, message: "" }));
+    const result = await loadProducts({ includeDeleted, summary, forceRefresh });
+    if (requestIdRef.current === requestId && (!silent || result.ok)) {
+      setState({ products: result.ok ? result.products ?? [] : [], loading: false,
+        error: result.ok ? null : result.error ?? null, message: result.ok ? "" : result.message ?? "" });
+    }
+    else if (requestIdRef.current === requestId && silent) setState((current) => ({ ...current, loading: false }));
     return result;
-  }, [includeDeleted]);
+  }, [includeDeleted, summary, enabled]);
+
+  const refresh = useCallback(() => run({ forceRefresh: true }), [run]);
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = productReadCache.subscribe((reason) => { void run({ clear: reason === "auth" }); });
+    queueMicrotask(() => { if (active) void run({ clear: true }); });
+    return () => { active = false; requestIdRef.current += 1; unsubscribe(); };
+  }, [run]);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible") void run({ silent: true });
+    };
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [enabled, run]);
 
   useEffect(() => {
     let active = true;
+    if (previousRefreshKey.current !== refreshKey) {
+      previousRefreshKey.current = refreshKey;
+      if (refreshKey) queueMicrotask(() => { if (active) void run({ silent: true }); });
+    }
+    return () => { active = false; };
+  }, [refreshKey, run]);
 
-    (async () => {
-      const requestId = requestIdRef.current + 1;
-      requestIdRef.current = requestId;
-      setState((current) => ({
-        ...current,
-        loading: true,
-        error: null,
-        message: "",
-      }));
-
-      const result = await loadProducts({ includeDeleted });
-
-      if (!active || requestIdRef.current !== requestId) {
-        return;
-      }
-
-      setState({
-        products: result.ok ? result.products ?? [] : [],
-        loading: false,
-        error: result.ok ? null : result.error ?? null,
-        message: result.ok ? "" : result.message ?? "",
-      });
-    })();
-
-    return () => {
-      active = false;
-      requestIdRef.current += 1;
-    };
-  }, [optionsKey, includeDeleted]);
-
-  return {
-    ...state,
-    refresh,
-  };
+  return { ...state, refresh };
 }
 
 export function useProductBySlug(slug, options = {}) {
   const safeSlug = cleanText(slug);
   const includeDeleted = Boolean(options.includeDeleted);
-  const [state, setState] = useState({
-    product: null,
-    loading: Boolean(safeSlug),
-    error: null,
-    message: "",
-  });
+  const [state, setState] = useState({ product: null, loading: Boolean(safeSlug), error: null, message: "" });
   const requestIdRef = useRef(0);
-  const optionsKey = useMemo(() => JSON.stringify({ includeDeleted, slug: safeSlug }), [includeDeleted, safeSlug]);
-
-  const refresh = useCallback(async () => {
+  const run = useCallback(async ({ forceRefresh = false, clear = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    await Promise.resolve();
+    if (requestId !== requestIdRef.current) return createResult(false, { message: "Product load superseded." });
     if (!safeSlug) {
-      setState({
-        product: null,
-        loading: false,
-        error: null,
-        message: "Product slug is required.",
-      });
-      return createResult(false, { message: "Product slug is required.", product: null });
-    }
-
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setState((current) => ({
-      ...current,
-      loading: true,
-      error: null,
-      message: "",
-    }));
-
-    const result = await loadProductBySlug(safeSlug, { includeDeleted });
-
-    if (requestIdRef.current !== requestId) {
+      const result = createResult(false, { message: "Product slug is required.", product: null });
+      setState({ product: null, loading: false, error: null, message: result.message });
       return result;
     }
-
-    setState({
-      product: result.ok ? result.product ?? null : null,
-      loading: false,
-      error: result.ok ? null : result.error ?? null,
-      message: result.ok ? "" : result.message ?? "",
-    });
-
+    setState((current) => ({ ...current, ...(clear ? { product: null } : {}), loading: true, error: null, message: "" }));
+    const result = await loadProductBySlug(safeSlug, { includeDeleted, forceRefresh });
+    if (requestIdRef.current === requestId) {
+      setState({ product: result.ok ? result.product ?? null : null, loading: false,
+        error: result.ok ? null : result.error ?? null, message: result.ok ? "" : result.message ?? "" });
+    }
     return result;
   }, [includeDeleted, safeSlug]);
-
+  const refresh = useCallback(() => run({ forceRefresh: true }), [run]);
   useEffect(() => {
     let active = true;
-
-    if (!safeSlug) {
-      setState({
-        product: null,
-        loading: false,
-        error: null,
-        message: "Product slug is required.",
-      });
-      return () => {
-        active = false;
-      };
-    }
-
-    (async () => {
-      const requestId = requestIdRef.current + 1;
-      requestIdRef.current = requestId;
-      setState((current) => ({
-        ...current,
-        loading: true,
-        error: null,
-        message: "",
-      }));
-
-      const result = await loadProductBySlug(safeSlug, { includeDeleted });
-
-      if (!active || requestIdRef.current !== requestId) {
-        return;
-      }
-
-      setState({
-        product: result.ok ? result.product ?? null : null,
-        loading: false,
-        error: result.ok ? null : result.error ?? null,
-        message: result.ok ? "" : result.message ?? "",
-      });
-    })();
-
-    return () => {
-      active = false;
-      requestIdRef.current += 1;
-    };
-  }, [optionsKey, includeDeleted]);
-
-  return {
-    ...state,
-    refresh,
-  };
+    const unsubscribe = productReadCache.subscribe((reason) => { void run({ clear: reason === "auth" }); });
+    queueMicrotask(() => { if (active) void run({ clear: true }); });
+    return () => { active = false; requestIdRef.current += 1; unsubscribe(); };
+  }, [run]);
+  return { ...state, refresh };
 }

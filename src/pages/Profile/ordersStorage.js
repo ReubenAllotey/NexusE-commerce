@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabaseClient";
+import { readAllPages, readByIds } from "../../shared/pagedReads";
 
 function clean(value) {
   return String(value ?? "").trim();
@@ -252,11 +253,11 @@ async function loadCurrentProfile(userId) {
 }
 
 function getOrderSelect() {
-  return "*";
+  return "id,order_number,user_id,guest_email,customer_name,customer_email,checkout_group_id,order_type,status,payment_status,shipment_type,batch_number,shipping_address_id,shipping_address_snapshot,subtotal,coupon_code,coupon_discount,order_credit_applied,shipping_total,total,amount_due_now,shipping_payment_mode,shipping_payment_status,estimated_arrival,preorder_terms,delivered_at,created_at,updated_at";
 }
 
 function getOrderItemSelect() {
-  return "*";
+  return "id,order_id,product_id,product_slug,product_name,brand,image_url,unit_price,quantity,selected_color,selected_size,selected_options,variant_key,shipping_fee,shipping_fee_status,shipping_paid_amount,availability_type,estimated_arrival,preorder_terms,line_subtotal,line_shipping,created_at";
 }
 
 async function fetchOrderItems(orderIds = []) {
@@ -264,13 +265,12 @@ async function fetchOrderItems(orderIds = []) {
     return { ok: true, itemsByOrderId: new Map() };
   }
 
-  const { data, error } = await supabase
-    .from("order_items")
-    .select(getOrderItemSelect())
-    .in("order_id", orderIds)
-    .order("created_at", { ascending: true });
-
-  if (error) {
+  let data;
+  try {
+    data = await readByIds(orderIds, (ids) => supabase.from("order_items")
+      .select(getOrderItemSelect()).in("order_id", ids)
+      .order("created_at", { ascending: true }).order("id", { ascending: true }));
+  } catch (error) {
     return { ok: false, message: error.message || "Unable to load order items.", itemsByOrderId: new Map() };
   }
 
@@ -331,23 +331,17 @@ export async function loadOrders({ authUser = null } = {}) {
       console.warn("Guest order claim deferred:", error?.message);
     }
   }
-  let query = supabase
-    .from("orders")
-    .select(getOrderSelect())
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false });
-
-  if (!isAdmin) {
-    query = query.eq("user_id", resolvedUser.user.id);
-  }
-
-  const { data: orderRows, error } = await query;
-
-  if (error) {
+  let orders;
+  try {
+    orders = await readAllPages(() => {
+      let query = supabase.from("orders").select(getOrderSelect())
+        .order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (!isAdmin) query = query.eq("user_id", resolvedUser.user.id);
+      return query;
+    });
+  } catch (error) {
     return { ok: false, message: error.message || "Unable to load orders.", orders: [] };
   }
-
-  const orders = Array.isArray(orderRows) ? orderRows : [];
   const itemsResult = await fetchOrderItems(orders.map((order) => order.id));
 
   if (!itemsResult.ok) {

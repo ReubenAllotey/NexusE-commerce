@@ -51,7 +51,7 @@ test("Admin Orders provides manual refresh and preserves local view state", () =
 });
 
 test("Admin Orders polls only while visible and cleans up its timer", () => {
-  assert.match(adminOrdersSource, /setInterval\(refreshIfVisible, 30_000\)/);
+  assert.match(adminOrdersSource, /setInterval\(refreshIfVisible, 90_000\)/);
   assert.match(adminOrdersSource, /document\.visibilityState === "visible"/);
   assert.match(adminOrdersSource, /addEventListener\("visibilitychange", refreshIfVisible\)/);
   assert.match(adminOrdersSource, /clearInterval\(interval\)/);

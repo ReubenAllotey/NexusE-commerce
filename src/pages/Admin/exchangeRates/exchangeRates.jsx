@@ -1,3 +1,4 @@
+import { invalidateProductCache } from "../../Products/productData";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 
@@ -130,7 +131,7 @@ export default function ExchangeRatesPage() {
       method: "POST",
       body: JSON.stringify({ approvalToken, productIds: [...selectedIds] }),
     }));
-    if (result) { setPreview(null); setApprovalToken(""); }
+    if (result) { invalidateProductCache(); setPreview(null); setApprovalToken(""); }
   };
 
   if (loading) return <main className="admin-exchange-rates"><div className="admin-exchange-rates__loading-card"><span className="admin-exchange-rates__eyebrow">Pricing controls</span><p>Loading exchange-rate settings...</p></div></main>;

@@ -160,7 +160,7 @@ function ProductView({
   const { productSlug } = useParams();
   const navigate = useNavigate();
   const { product, loading } = useProductBySlug(productSlug);
-  const { products: catalogProducts = [] } = useProducts();
+  const { products: catalogProducts = [] } = useProducts({ summary: true });
   const safeSiteBanner = useMemo(
     () => normalizeSiteBanner(siteBanner ?? defaultSiteBanner),
     [siteBanner],

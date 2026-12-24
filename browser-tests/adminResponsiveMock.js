@@ -62,9 +62,14 @@ export const supabase = {
       in() { return builder; },
       order() { return builder; },
       limit() { return builder; },
+      range() { return builder; },
       then(resolve, reject) { return Promise.resolve({ data: [], error: null }).then(resolve, reject); },
       maybeSingle() { return Promise.resolve({ data: null, error: null }); },
     };
     return builder;
   },
 };
+
+export const getSupabaseRequestDiagnostics = () => ({ startedAt: new Date().toISOString(), requests: 0, buckets: {} });
+
+export const invalidateProductCache = () => {};

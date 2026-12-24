@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { readAllPages, readByIds } from "./pagedReads";
 
 export const SHIPMENT_STEPS = [
   { key: "confirmed", label: "Orders confirmed", status: "preparing" },
@@ -707,72 +708,72 @@ function getPrimaryTrackedShipmentSummary({ orders = [], shipments = [] } = {}) 
 async function loadShipmentRows({ orderIds = [] } = {}) {
   const orderIdList = [...new Set((Array.isArray(orderIds) ? orderIds : []).map((value) => clean(value)).filter(Boolean))];
 
-  let query = supabase
-    .from("shipments")
-    .select(
-      [
-        "id",
-        "order_id",
-        "batch_number",
-        "shipping_method",
-        "current_status",
-        "current_step",
-        "headline",
-        "body",
-        "shipped_at",
-        "arrived_country_at",
-        "out_for_delivery_at",
-        "delivered_at",
-        "created_at",
-        "updated_at",
-      ].join(","),
-    )
-    .order("updated_at", { ascending: false })
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false });
+  const shipmentQuery = (ids) => {
+    let query = supabase
+      .from("shipments")
+      .select(
+        [
+          "id",
+          "order_id",
+          "batch_number",
+          "shipping_method",
+          "current_status",
+          "current_step",
+          "headline",
+          "body",
+          "shipped_at",
+          "arrived_country_at",
+          "out_for_delivery_at",
+          "delivered_at",
+          "created_at",
+          "updated_at",
+        ].join(","),
+      )
+      .order("updated_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (ids.length) query = query.in("order_id", ids);
+    return query;
+  };
 
-  if (orderIdList.length > 0) {
-    query = query.in("order_id", orderIdList);
-  }
-
-  const { data: shipmentRows, error } = await query;
-
-  if (error) {
+  let rows;
+  try {
+    rows = orderIdList.length ? await readByIds(orderIdList, shipmentQuery) : await readAllPages(() => shipmentQuery([]));
+    // Preserve the original cross-chunk global ordering.
+    rows.sort((left, right) => String(right.updated_at ?? "").localeCompare(String(left.updated_at ?? ""))
+      || String(right.created_at ?? "").localeCompare(String(left.created_at ?? ""))
+      || String(right.id).localeCompare(String(left.id)));
+  } catch (error) {
     return { ok: false, message: error.message || "Unable to load shipment records.", rows: [], eventsByShipmentId: new Map() };
   }
 
-  const rows = Array.isArray(shipmentRows) ? shipmentRows : [];
   const shipmentIds = rows.map((row) => clean(row.id)).filter(Boolean);
   const eventsByShipmentId = new Map();
 
   if (shipmentIds.length > 0) {
-    const { data: eventRows, error: eventError } = await supabase
-      .from("shipment_events")
-      .select(
-        [
-          "id",
-          "shipment_id",
-          "status",
-          "step_index",
-          "title",
-          "message",
-          "location",
-          "event_at",
-          "created_at",
-        ].join(","),
-      )
-      .in("shipment_id", shipmentIds)
-      .order("event_at", { ascending: true })
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true });
-
-    if (eventError) {
-      return {
-        ok: false,
-        message: eventError.message || "Unable to load shipment events.",
-        rows: [],
-        eventsByShipmentId: new Map(),
-      };
+    let eventRows;
+    try {
+      eventRows = await readByIds(shipmentIds, (ids) => supabase
+        .from("shipment_events")
+        .select(
+          [
+            "id",
+            "shipment_id",
+            "status",
+            "step_index",
+            "title",
+            "message",
+            "location",
+            "event_at",
+            "created_at",
+          ].join(","),
+        )
+        .in("shipment_id", ids)
+        .order("event_at", { ascending: true })
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true }));
+    } catch (eventError) {
+      return { ok: false, message: eventError.message || "Unable to load shipment events.", rows: [], eventsByShipmentId: new Map() };
     }
 
     for (const event of Array.isArray(eventRows) ? eventRows : []) {

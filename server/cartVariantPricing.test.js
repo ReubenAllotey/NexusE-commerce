@@ -33,3 +33,26 @@ test("cart and shipping use the selected combination instead of GH₵1 base pric
     await vite.close();
   }
 });
+
+test("storefront catalog skips detail-only fields but preserves product pricing and variants", async () => {
+  const vite = await createServer({
+    configFile: "browser-tests/variation-vite.config.js",
+    server: { middlewareMode: true, watch: null, hmr: false },
+  });
+  try {
+    const { loadProducts, loadProductBySlug, resolveProductPrice } = await vite.ssrLoadModule("/src/pages/Products/productData.js");
+    const [first, second] = await Promise.all([loadProducts({ summary: true }), loadProducts({ summary: true })]);
+    assert.equal(first.ok, true);
+    assert.equal(first, second);
+    const summary = first.products[0];
+    const { product: detail } = await loadProductBySlug(summary.slug);
+    assert.equal(summary.id, detail.id);
+    assert.deepEqual(summary.variationCombinations, detail.variationCombinations);
+    assert.deepEqual(summary.variationGroups, detail.variationGroups);
+    assert.equal(resolveProductPrice(summary, []), resolveProductPrice(detail, []));
+    assert.deepEqual(summary.features, []);
+    assert.deepEqual(summary.perks, []);
+  } finally {
+    await vite.close();
+  }
+});

@@ -121,7 +121,7 @@ function Header({ cartCount = 0, wishlistCount = 0, authUser = null, onLogout = 
   const location = useLocation();
   const navigate = useNavigate();
   const { tree: categoryTree, loading: categoriesLoading, error: categoriesError } = useCategoryTree();
-  const { products: catalogProducts } = useProducts();
+  const { products: catalogProducts } = useProducts({ summary: true });
   const [searchValue, setSearchValue] = useState("");
   const [theme, setTheme] = useState(() => {
     if (typeof window === "undefined") {

@@ -229,21 +229,21 @@ function MonthlyReports() {
 
   useEffect(() => {
     let active = true;
-    loadMonthlyReportData().then((result) => {
+    loadMonthlyReportData(selectedMonth).then((result) => {
       if (!active) return;
       if (!result.ok) setError(result.message);
-      else setData(result.data);
+      else setData({ ...result.data, monthKey: selectedMonth });
       setLoading(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [selectedMonth]);
 
-  const report = useMemo(() => data ? buildReport(data, selectedMonth) : null, [data, selectedMonth]);
+  const report = useMemo(() => data?.monthKey === selectedMonth ? buildReport(data, selectedMonth) : null, [data, selectedMonth]);
   const maxDailySales = Math.max(1, ...(report?.dailySales || []).map((day) => day.sales));
   const cards = report ? [["Total Sales", money(report.summary.totalSales)], ["Paid Orders", report.summary.paidOrders], ["Total Orders", report.summary.totalOrders], ["New Customers", report.summary.newCustomers], ["Ready Stock Orders", report.summary.readyOrders], ["Pre-orders", report.summary.preorderOrders], ["Product Subtotal", money(report.summary.productSubtotal)], ["Shipping Collected", money(report.summary.shippingCollected)], ["Pending Payments", money(report.summary.pendingPayments)], ["Average Order Value", money(report.summary.averageOrderValue)]] : [];
 
   return <main className="monthly-report-page"><section className="monthly-report-shell">
-    <header className="monthly-report-header"><div><p className="monthly-report-header__eyebrow">Admin report</p><h1>Monthly Report</h1><span>Review sales, customers, products, payments, and batch performance.</span></div><div className="monthly-report-header__actions"><label className="monthly-report-select"><span className="sr-only">Select month</span><input type="month" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)} /></label><button type="button" className="monthly-report-button" disabled={!report} onClick={() => report && downloadCsv(report)}>Export CSV</button><button type="button" className="monthly-report-button monthly-report-button--secondary" onClick={() => window.print()}>Print</button></div></header>
+    <header className="monthly-report-header"><div><p className="monthly-report-header__eyebrow">Admin report</p><h1>Monthly Report</h1><span>Review sales, customers, products, payments, and batch performance.</span></div><div className="monthly-report-header__actions"><label className="monthly-report-select"><span className="sr-only">Select month</span><input type="month" value={selectedMonth} onChange={(event) => { setSelectedMonth(event.target.value); setLoading(true); setError(""); setData(null); }} /></label><button type="button" className="monthly-report-button" disabled={!report} onClick={() => report && downloadCsv(report)}>Export CSV</button><button type="button" className="monthly-report-button monthly-report-button--secondary" onClick={() => window.print()}>Print</button></div></header>
     {loading ? <section className="monthly-report-panel monthly-report-empty">Loading report data...</section> : null}
     {error ? <section className="monthly-report-panel monthly-report-empty">{error}</section> : null}
     {report ? <>

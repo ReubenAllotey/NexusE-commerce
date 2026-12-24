@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { createAuthScopedReadCache } from "./authScopedReadCache";
+import { readAllPages } from "./pagedReads";
+import { invalidateProductCache } from "../pages/Products/productData";
 import cameraImage from "../assets/images/camera.jpg";
 import fanImage from "../assets/images/standing-fan.jpeg";
 import fridgeImage from "../assets/images/fridge.jpeg";
@@ -24,13 +27,12 @@ const CATEGORY_SELECT =
 
 const categoryListeners = new Set();
 
-let categoryCache = null;
-let categoryCacheError = null;
-let categoryCacheLoaded = false;
+const categoryCache = createAuthScopedReadCache({ ttlMs: 60_000 });
+categoryCache.subscribe(emitCategoryChange);
 
-function emitCategoryChange() {
+function emitCategoryChange(reason) {
   for (const listener of categoryListeners) {
-    listener();
+    listener(reason);
   }
 }
 
@@ -43,10 +45,8 @@ function subscribeCategoryChange(listener) {
 }
 
 function invalidateCategoryCache() {
-  categoryCache = null;
-  categoryCacheError = null;
-  categoryCacheLoaded = false;
-  emitCategoryChange();
+  categoryCache.invalidate();
+  invalidateProductCache();
 }
 
 function createResult(ok, payload = {}) {
@@ -293,43 +293,18 @@ function buildWritePayload(fields = {}, existing = null, parentId = null) {
 }
 
 async function queryCategories() {
-  const { data, error } = await supabase
-    .from("categories")
-    .select(CATEGORY_SELECT)
-    .order("display_order", { ascending: true })
-    .order("name", { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  return Array.isArray(data) ? data : [];
+  return readAllPages(() => supabase.from("categories").select(CATEGORY_SELECT)
+    .order("display_order", { ascending: true }).order("name", { ascending: true }).order("id", { ascending: true }));
 }
 
 export async function loadCategoryRecords({ forceRefresh = false } = {}) {
-  if (!forceRefresh && categoryCacheLoaded && Array.isArray(categoryCache)) {
-    return createResult(true, { records: categoryCache });
-  }
-
   try {
-    const rows = await queryCategories();
-    const records = sortCategoryRecords(normalizeRecords(rows));
-
-    categoryCache = records;
-    categoryCacheError = null;
-    categoryCacheLoaded = true;
-
-    return createResult(true, { records });
+    return await categoryCache.read("categories", async () => {
+      const rows = await queryCategories();
+      return createResult(true, { records: sortCategoryRecords(normalizeRecords(rows)) });
+    }, { force: forceRefresh });
   } catch (error) {
-    categoryCache = [];
-    categoryCacheError = error;
-    categoryCacheLoaded = true;
-
-    return createResult(false, {
-      records: [],
-      error,
-      message: error?.message ?? "Unable to load categories.",
-    });
+    return createResult(false, { records: [], error, message: error?.message ?? "Unable to load categories." });
   }
 }
 
@@ -690,10 +665,10 @@ export function useCategoryRecords() {
   useEffect(() => {
     let isMounted = true;
 
-    const run = async () => {
+    const run = async (reason) => {
       const nextRequest = requestVersion.current + 1;
       requestVersion.current = nextRequest;
-      setState((current) => ({ ...current, loading: true, error: "" }));
+      setState((current) => ({ ...current, ...(reason === "auth" ? { records: [] } : {}), loading: true, error: "" }));
 
       const result = await loadCategoryRecords();
 

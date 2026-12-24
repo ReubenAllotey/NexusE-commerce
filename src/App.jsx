@@ -468,11 +468,11 @@ function AppShell({
       );
     }
 
-    if (ordersLoading) {
+    if (routeNeedsOrders(location.pathname) && ordersLoading) {
       return <RouteLoadingScreen label="Loading admin orders..." />;
     }
 
-    if (hasOrderError) {
+    if (routeNeedsOrders(location.pathname) && hasOrderError) {
       return (
         <AuthStateScreen
           title="Order loading error"
@@ -506,11 +506,11 @@ function AppShell({
       );
     }
 
-    if (ordersLoading) {
+    if (routeNeedsOrders(location.pathname) && ordersLoading) {
       return <RouteLoadingScreen label="Loading admin orders..." />;
     }
 
-    if (hasOrderError) {
+    if (routeNeedsOrders(location.pathname) && hasOrderError) {
       return (
         <AuthStateScreen
           title="Order loading error"
@@ -935,10 +935,20 @@ function AppShell({
   );
 }
 
+function routeNeedsOrders(pathname) {
+  return /^\/(profile|payment|receipt)(\/|$)/.test(pathname)
+    || ["/admin/dashboard", "/admin/orders", "/admin/batch-summary", "/admin/batch-management",
+      "/admin/products", "/admin/announcements", "/admin/categories", "/admin/customers", "/admin/shipment"]
+      .includes(pathname.replace(/\/+$/, ""));
+}
+
 function App() {
-  const {
-    products: liveProducts,
-  } = useProducts();
+  const { pathname } = useLocation();
+  const adminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+  const needsOrders = routeNeedsOrders(pathname);
+  const needsNotifications = !adminRoute || /^\/admin\/notifications?\/?$/.test(pathname);
+  const needsAddresses = !adminRoute && /^\/(profile|cart|shipping-address|payment)(\/|$)/.test(pathname);
+  const { products: liveProducts, loading: catalogLoading } = useProducts({ summary: true, enabled: !adminRoute, refreshKey: pathname });
   const [cartItems, setCartItems] = useState([]);
   const [addresses, setAddresses] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -1003,6 +1013,11 @@ function App() {
     [liveProducts],
   );
 
+  const { id: orderUserId, name: orderUserName, email: orderUserEmail, role: orderUserRole, status: orderUserStatus } = authUser ?? {};
+  const orderAuthUser = useMemo(() => orderUserId ? ({
+    id: orderUserId, name: orderUserName, email: orderUserEmail, role: orderUserRole, status: orderUserStatus,
+  }) : null, [orderUserId, orderUserName, orderUserEmail, orderUserRole, orderUserStatus]);
+
   const refreshOrders = useCallback(async ({ silent = false } = {}) => {
     const requestId = ++orderRequestIdRef.current;
     if (!silent) {
@@ -1010,7 +1025,7 @@ function App() {
     }
     setOrdersError("");
 
-    if (!authUser) {
+    if (!orderAuthUser) {
       if (requestId !== orderRequestIdRef.current) {
         return { ok: false, message: "Order refresh was superseded." };
       }
@@ -1021,7 +1036,7 @@ function App() {
     }
 
     try {
-      const result = await loadOrders({ authUser });
+      const result = await loadOrders({ authUser: orderAuthUser });
       if (requestId !== orderRequestIdRef.current) {
         return { ok: false, message: "Order refresh was superseded." };
       }
@@ -1050,7 +1065,7 @@ function App() {
         setOrdersLoading(false);
       }
     }
-  }, [authUser]);
+  }, [orderAuthUser]);
 
   useEffect(() => {
     let active = true;
@@ -1237,12 +1252,22 @@ function App() {
       return undefined;
     }
 
+    if (!needsOrders) {
+      const requestId = ++orderRequestIdRef.current;
+      queueMicrotask(() => {
+        if (requestId !== orderRequestIdRef.current) return;
+        setOrders([]);
+        setOrdersError("");
+        setOrdersLoading(true);
+      });
+      return () => { orderRequestIdRef.current += 1; };
+    }
     void refreshOrders();
 
     return () => {
       orderRequestIdRef.current += 1;
     };
-  }, [authReady, refreshOrders]);
+  }, [authReady, needsOrders, refreshOrders]);
 
   useEffect(() => {
     if (!authReady) {
@@ -1255,7 +1280,7 @@ function App() {
     setNotificationsError("");
 
     const refreshNotifications = async () => {
-      if (!authUser) {
+      if (!authUser || !needsNotifications) {
         if (!isMounted || requestId !== notificationRequestIdRef.current) {
           return;
         }
@@ -1299,14 +1324,14 @@ function App() {
       isMounted = false;
       notificationRequestIdRef.current += 1;
     };
-  }, [authReady, authUser?.id, authUser?.role, authUser?.status]);
+  }, [authReady, authUser?.id, authUser?.role, authUser?.status, needsNotifications]);
 
   useEffect(() => {
     if (!authReady) {
       return undefined;
     }
 
-    if (!authUser) {
+    if (!authUser || !needsAddresses) {
       addressRequestIdRef.current += 1;
       setAddresses([]);
       return undefined;
@@ -1344,10 +1369,10 @@ function App() {
     return () => {
       isMounted = false;
     };
-  }, [authReady, authUser?.id]);
+  }, [authReady, authUser?.id, needsAddresses]);
 
   useEffect(() => {
-    if (!authReady) {
+    if (!authReady || adminRoute || catalogLoading) {
       return undefined;
     }
 
@@ -1374,10 +1399,10 @@ function App() {
       isMounted = false;
       cartRequestIdRef.current += 1;
     };
-  }, [authReady, authUser?.id, liveProducts]);
+  }, [authReady, authUser?.id, liveProducts, catalogLoading, adminRoute]);
 
   useEffect(() => {
-    if (!authReady) {
+    if (!authReady || adminRoute || catalogLoading) {
       return undefined;
     }
 
@@ -1404,7 +1429,7 @@ function App() {
       isMounted = false;
       wishlistRequestIdRef.current += 1;
     };
-  }, [authReady, authUser?.id, liveProducts]);
+  }, [authReady, authUser?.id, liveProducts, catalogLoading, adminRoute]);
 
   const handleAuthProfileUpdate = (nextUser) => {
     const mappedProfile = mapProfileToAuthUser(nextUser ?? {});
@@ -1438,6 +1463,10 @@ function App() {
     clearAdminSession();
     clearPaymentSession();
     clearCheckoutDraft();
+    orderRequestIdRef.current += 1;
+    setOrders([]);
+    setOrdersError("");
+    setOrdersLoading(true);
     addressRequestIdRef.current += 1;
     cartRequestIdRef.current += 1;
     wishlistRequestIdRef.current += 1;
@@ -1964,8 +1993,7 @@ function App() {
   return (
     <>
       <AppLoader />
-      <BrowserRouter>
-        <AppShell
+      <AppShell
         cartCount={cartCount}
         cartItems={cartItems}
         cartLoading={cartLoading}
@@ -2015,9 +2043,10 @@ function App() {
         onLogin={handleLogin}
         onSignup={handleSignup}
         />
-      </BrowserRouter>
     </>
   );
 }
 
-export default App;
+export default function RoutedApp() {
+  return <BrowserRouter><App /></BrowserRouter>;
+}

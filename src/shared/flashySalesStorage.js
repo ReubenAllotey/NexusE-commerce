@@ -113,7 +113,7 @@ export async function loadFlashySalesProducts(products = []) {
 
 export async function loadFlashySalesCatalog() {
   try {
-    const productsResult = await loadProducts();
+    const productsResult = await loadProducts({ summary: true });
 
     if (!productsResult.ok) {
       return {

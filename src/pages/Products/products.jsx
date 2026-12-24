@@ -322,7 +322,7 @@ function Products({
     products,
     loading: productsLoading,
     error: productsError,
-  } = useProducts();
+  } = useProducts({ summary: true });
   const {
     records: categoryRecords,
     loading: categoriesLoading,

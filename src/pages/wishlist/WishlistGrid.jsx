@@ -22,7 +22,7 @@ function WishlistGrid({
     products,
     loading: productsLoading,
     error: productsError,
-  } = useProducts();
+  } = useProducts({ summary: true });
   const productByName = new Map(products.map((product) => [product.name, product]));
 
   const savedProducts = wishlistItems

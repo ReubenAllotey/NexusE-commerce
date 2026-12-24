@@ -80,7 +80,7 @@ function Cart({
     products,
     loading: productsLoading,
     error: productsError,
-  } = useProducts();
+  } = useProducts({ summary: true });
   const productBySlug = new Map(products.map((product) => [product.slug, product]));
   const productById = new Map(products.map((product) => [String(product.id), product]));
   const resolveCartProduct = (item) => {

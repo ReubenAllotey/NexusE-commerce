@@ -62,6 +62,7 @@ function query(table) {
     in() { return builder; },
     order() { return builder; },
     limit() { return builder; },
+    range(from, to) { state.rows = state.rows.slice(from, to + 1); return builder; },
     then(resolve, reject) { return Promise.resolve({ data: state.rows, error: null }).then(resolve, reject); },
     maybeSingle() { return Promise.resolve({ data: state.rows[0] ?? null, error: null }); },
   };

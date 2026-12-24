@@ -7,6 +7,8 @@ import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { createRequestDiagnostics } from "./src/shared/requestDiagnostics.js";
+import { readAllPages, readByIds } from "./src/shared/pagedReads.js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
 import { mediaDatabase } from "./server/services/mediaDatabase.js";
@@ -888,9 +890,11 @@ if (webPushConfigured) {
   webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 }
 
+const supabaseRequestDiagnostics = createRequestDiagnostics();
 const supabaseAdmin =
   normalizedSupabaseUrl && supabaseServiceRoleKey
     ? createClient(normalizedSupabaseUrl, supabaseServiceRoleKey, {
+        global: { fetch: supabaseRequestDiagnostics.fetch },
         auth: {
           persistSession: false,
           autoRefreshToken: false,
@@ -899,6 +903,12 @@ const supabaseAdmin =
       })
     : null;
 const supabasePrivate = supabaseAdmin ? supabaseAdmin.schema("private") : null;
+if (supabaseAdmin && process.env.SUPABASE_USAGE_LOG_ENABLED === "true") {
+  const usageTimer = setInterval(() => {
+    console.info("Supabase request diagnostics", JSON.stringify(supabaseRequestDiagnostics.snapshot()));
+  }, 15 * 60 * 1000);
+  usageTimer.unref?.();
+}
 const PAYSTACK_PENDING_STATUSES = new Set(["pending", "processing", "ongoing", "pay_offline"]);
 const PAYSTACK_MINIMUM_GHS = 0.10;
 let guestOrderDetailsSupported;
@@ -1777,7 +1787,7 @@ async function drainPushDeliveryQueue() {
     if (!/does not exist|relation/i.test(pendingError.message || "")) {
       console.error("Push queue lookup failed:", pendingError.message);
     }
-    return;
+    return null;
   }
 
   for (const row of pendingRows ?? []) {
@@ -1826,6 +1836,7 @@ async function drainPushDeliveryQueue() {
       updated_at: new Date().toISOString(),
     }).eq("id", row.id);
   }
+  return (pendingRows ?? []).length;
 }
 
 async function runPushWorkerCycle() {
@@ -1839,7 +1850,7 @@ async function runPushWorkerCycle() {
 
   pushWorkerRunning = true;
   try {
-    await drainPushDeliveryQueue();
+    return await drainPushDeliveryQueue();
   } finally {
     pushWorkerRunning = false;
   }
@@ -1849,10 +1860,21 @@ function startPushDeliveryWorker() {
   if (!isPushQueueEnabled() || !webPushConfigured || !supabaseAdmin) {
     return;
   }
-  const timer = setInterval(() => {
-    void runPushWorkerCycle().catch((error) => console.error("Push delivery worker failed:", error));
-  }, 5000);
-  timer.unref?.();
+  let delay = 5000;
+  const schedule = () => {
+    const timer = setTimeout(async () => {
+      try {
+        const jobs = await runPushWorkerCycle();
+        delay = jobs === 0 ? Math.min(delay * 2, 30_000) : 5000;
+      } catch (error) {
+        delay = 5000;
+        console.error("Push delivery worker failed:", error);
+      }
+      schedule();
+    }, delay);
+    timer.unref?.();
+  };
+  schedule();
 }
 
 async function loadProfile(userId) {
@@ -4671,33 +4693,21 @@ async function handleAdminPaymentSummary(req, res) {
     return;
   }
 
-  const { data: orders, error: orderError } = await supabaseAdmin
-    .from("orders")
-    .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id, order_credit_applied, guest_email")
-    .order("created_at", { ascending: false });
-  if (orderError) {
-    sendJson(res, 500, { ok: false, message: "Unable to load payment summaries." });
-    return;
-  }
-
-  const orderRows = Array.isArray(orders) ? orders : [];
-  const orderIds = orderRows.map((order) => order.id).filter(Boolean);
-  const [{ data: payments, error: paymentError }, { data: items, error: itemError }] = await Promise.all([
-    orderIds.length > 0
-      ? supabaseAdmin
-          .from("payments")
-          .select("id, order_id, payment_purpose, status, amount, amount_minor, provider_reference, created_at, paid_at")
-          .in("order_id", orderIds)
-      : Promise.resolve({ data: [], error: null }),
-    orderIds.length > 0
-      ? supabaseAdmin
-          .from("order_items")
-          .select("order_id, line_shipping, shipping_paid_amount, shipping_fee_status")
-          .in("order_id", orderIds)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-
-  if (paymentError || itemError) {
+  let orderRows, payments, items;
+  try {
+    orderRows = await readAllPages(() => supabaseAdmin.from("orders")
+      .select("id, order_number, total, amount_due_now, shipping_total, shipping_payment_mode, shipping_payment_status, status, checkout_group_id, coupon_redemption_id, order_credit_applied, guest_email")
+      .order("created_at", { ascending: false }).order("id", { ascending: false }));
+    const orderIds = orderRows.map((order) => order.id).filter(Boolean);
+    [payments, items] = await Promise.all([
+      readByIds(orderIds, (ids) => supabaseAdmin.from("payments")
+        .select("id, order_id, payment_purpose, status, amount, amount_minor, provider_reference, created_at, paid_at")
+        .in("order_id", ids).order("id")),
+      readByIds(orderIds, (ids) => supabaseAdmin.from("order_items")
+        .select("order_id, line_shipping, shipping_paid_amount, shipping_fee_status")
+        .in("order_id", ids).order("id")),
+    ]);
+  } catch {
     sendJson(res, 500, { ok: false, message: "Unable to load payment summaries." });
     return;
   }

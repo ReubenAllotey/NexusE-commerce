@@ -1,3 +1,4 @@
+import { invalidateProductCache } from "../../Products/productData";
 import { useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 
@@ -27,6 +28,7 @@ export default function CatalogMediaMigration({ onComplete, historical = false }
       if (method === "POST") {
         const result = await request(endpoint, "POST");
         setBatch(result.batch);
+        if (!historical) invalidateProductCache();
       }
       const result = await request(endpoint, "GET");
       setInventory(result.inventory);

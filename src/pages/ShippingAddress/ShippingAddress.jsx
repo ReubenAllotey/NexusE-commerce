@@ -139,7 +139,7 @@ function ShippingAddress({ addresses = [], cartItems = [], authUser = null }) {
     products,
     loading: productsLoading,
     error: productsError,
-  } = useProducts();
+  } = useProducts({ summary: true });
   const productLookup = new Map(products.map((product) => [product.slug, product]));
   const routeRows = Array.isArray(location.state?.cartRows) ? location.state.cartRows : [];
   const cartRows = routeRows.length > 0

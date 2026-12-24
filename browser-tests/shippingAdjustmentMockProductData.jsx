@@ -8,3 +8,5 @@ export function useProducts() {
 export function getProductPath(slug = "") {
   return `/products/${encodeURIComponent(slug)}`;
 }
+
+export const invalidateProductCache = () => {};

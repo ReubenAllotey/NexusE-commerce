@@ -705,7 +705,7 @@ function Home({ onAddToCart, onToggleWishlist, wishlistItems = [] }) {
     products: liveCatalogProducts,
     loading: productsLoading,
     error: productsError,
-  } = useProducts();
+  } = useProducts({ summary: true });
   const [activeCategory, setActiveCategory] = useState("");
   const [recentlyViewedEntries, setRecentlyViewedEntries] = useState(() => getRecentlyViewed());
   const categoryCards = useMemo(
