@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
+import CatalogMediaMigration from "./CatalogMediaMigration.jsx";
 import { loadAdminSession } from "../Auth/adminAuthStorage";
 import {
   getShippingFee,
@@ -165,6 +166,8 @@ function AdminProductsPage({ orders = [] }) {
             </Link>
           </div>
         </header>
+
+        <CatalogMediaMigration onComplete={refresh} />
 
         {stockError && !stockConfirmProduct ? (
           <p className="admin-products-stock-error" role="alert">

@@ -10,6 +10,7 @@ import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
 import { mediaDatabase } from "./server/services/mediaDatabase.js";
+import { catalogMediaInventory, migrateCatalogMediaBatch } from "./server/services/catalogMediaMigration.js";
 import { MediaError, readMediaBody, optimizeProductImage, mediaAssetPath, getMediaAssetId } from "./server/services/productMedia.js";
 import { isPushQueueEnabled } from "./server/pushWorkerConfig.js";
 import { analyzeProduct } from "./server/services/aiProductService.js";
@@ -10146,6 +10147,32 @@ async function serveProductMedia(req, res, assetId) {
   }
 }
 
+let catalogMediaMigrationBusy = false;
+async function handleCatalogMediaMigration(req, res) {
+  const admin = await getActiveAdminForRequest(req);
+  if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." }, { "Cache-Control": "no-store" });
+  if (!supabaseAdmin) return sendJson(res, 503, { ok: false, message: "Catalog migration database is unavailable." });
+  if (req.method === "POST" && isDatabaseResetModeEnabled()) return sendDatabaseResetUnavailable(res);
+  if (req.method === "POST" && (catalogMediaMigrationBusy || activeMediaUploads >= 2)) {
+    return sendJson(res, 429, { ok: false, message: "Image processing is busy. Try again shortly." });
+  }
+  if (req.method === "POST") { catalogMediaMigrationBusy = true; activeMediaUploads++; }
+  try {
+    if (req.method === "GET") {
+      const inventory = await catalogMediaInventory(supabaseAdmin);
+      return sendJson(res, 200, { ok: true, inventory }, { "Cache-Control": "no-store" });
+    }
+    const status = await mediaDatabase.status();
+    if (!status.ok) return sendJson(res, 503, { ok: false, message: "Hostinger media storage is unavailable. No image references changed." });
+    const batch = await migrateCatalogMediaBatch({ client: supabaseAdmin, database: mediaDatabase });
+    return sendJson(res, 200, { ok: true, batch }, { "Cache-Control": "no-store" });
+  } catch {
+    return sendJson(res, 503, { ok: false, message: "Catalog migration is unavailable. Verify the SQL migration has been installed." }, { "Cache-Control": "no-store" });
+  } finally {
+    if (req.method === "POST") { catalogMediaMigrationBusy = false; activeMediaUploads--; }
+  }
+}
+
 export function createHttpServer() {
   return http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -10153,6 +10180,11 @@ export function createHttpServer() {
 
   if (req.method === "OPTIONS") {
     sendText(res, 204, "");
+    return;
+  }
+
+  if (pathname === "/api/admin/media/catalog-migration" && ["GET", "POST"].includes(req.method)) {
+    await handleCatalogMediaMigration(req, res);
     return;
   }
 
