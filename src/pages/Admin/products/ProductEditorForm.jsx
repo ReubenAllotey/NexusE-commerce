@@ -15,6 +15,7 @@ import {
   variationNames,
 } from "./variationPresets";
 import AiProductAssistant from "./AiProductAssistant";
+import { addPendingVariationOption, validateVariationDraft } from "./variationDraftSave.js";
 import { prepareProductMedia, createProductImageUploader } from "./productMediaUpload.js";
 
 function readFileAsDataUrl(file) {
@@ -503,6 +504,8 @@ function ProductEditorForm({
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [variationModal, setVariationModal] = useState(null);
+  const [variationError, setVariationError] = useState("");
+  const [pendingVariationImages, setPendingVariationImages] = useState(0);
   const [variationDeleteTarget, setVariationDeleteTarget] = useState(null);
   const [quickOptionValue, setQuickOptionValue] = useState("");
   const [quickCustomValue, setQuickCustomValue] = useState("");
@@ -757,6 +760,7 @@ function ProductEditorForm({
   };
 
   const handleAddVariationGroup = () => {
+    setVariationError("");
     setQuickOptionValue("");
     setQuickCustomValue("");
     setQuickCustomHex("#1C3FB7");
@@ -772,6 +776,7 @@ function ProductEditorForm({
   };
 
   const openVariationEditor = (group, mode = "edit") => {
+    setVariationError("");
     setQuickOptionValue("");
     setQuickCustomValue("");
     setQuickCustomHex("#1C3FB7");
@@ -782,52 +787,22 @@ function ProductEditorForm({
     });
   };
 
+  const includeQuickOption = (draft) => addPendingVariationOption(
+    draft, quickOptionValue, quickCustomValue, quickCustomHex,
+    { slugify, getPreset: getVariationOptionPreset, createOption: createBlankVariationOption },
+  );
+
   const handleQuickAddOption = () => {
-    if (!variationModal || !quickOptionValue) {
+    if (!variationModal || !quickOptionValue) return;
+    const result = includeQuickOption(variationModal.draft);
+    if (result.error) {
+      setVariationError(result.error);
       return;
     }
-
-    const presetOption = getVariationOptionPreset(variationModal.draft.groupName, quickOptionValue);
-    const isCustom = quickOptionValue === "__custom__" || quickOptionValue === "__custom_color__";
-    const label = isCustom ? quickCustomValue.trim() : quickOptionValue;
-    if (!label) {
-      return;
-    }
-
-    if (quickOptionValue === "__custom_color__" && !/^#[0-9A-Fa-f]{6}$/.test(quickCustomHex)) {
-      setSubmitError("Enter a valid six-digit HEX color before adding this option.");
-      return;
-    }
-
-    const duplicate = (variationModal.draft.options ?? []).some(
-      (option) => String(option.label ?? "").trim().toLowerCase() === label.toLowerCase(),
-    );
-    if (duplicate) {
-      setSubmitError(`${label} has already been added.`);
-      return;
-    }
-
-    const swatchColor = variationModal.draft.groupName.trim().toLowerCase() === "color"
-      ? isCustom
-        ? quickCustomHex
-        : presetOption?.swatchColor ?? ""
-      : "";
-
-    updateVariationDraft((draft) => ({
-      ...draft,
-      options: [
-        ...(draft.options ?? []),
-        {
-          ...createBlankVariationOption(draft.options?.length ?? 0, (draft.options ?? []).length === 0),
-          label,
-          value: slugify(label),
-          swatchColor,
-        },
-      ],
-    }));
+    updateVariationDraft(result.draft);
     setQuickOptionValue("");
     setQuickCustomValue("");
-    setSubmitError("");
+    setVariationError("");
   };
 
   const updateVariationDraft = (updater) => {
@@ -888,45 +863,53 @@ function ProductEditorForm({
   };
 
   const handleVariationDraftOptionImageChange = async (optionId, event) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
 
+    const draftId = variationModal?.draft.id;
+    setPendingVariationImages((count) => count + 1);
+    setVariationError("");
     try {
       const src = await readProductImageFile(file);
-      handleVariationDraftOptionChange(optionId, "imageUrl", src);
+      setVariationModal((current) => {
+        if (!current || current.draft.id !== draftId) return current;
+        return { ...current, draft: { ...current.draft, options: current.draft.options.map(
+          (option) => option.id === optionId ? { ...option, imageUrl: src } : option,
+        ) } };
+      });
     } catch (error) {
-      setSubmitError(error.message || "Unable to read the selected image.");
+      setVariationError(error.message || "Unable to read the selected image.");
+    } finally {
+      setPendingVariationImages((count) => Math.max(0, count - 1));
+      input.value = "";
     }
-
-    event.target.value = "";
   };
 
   const saveVariationDraft = () => {
-    const draft = variationModal?.draft;
-    const groupName = String(draft?.groupName ?? "").trim();
-    const options = (Array.isArray(draft?.options) ? draft.options : [])
-      .map((option) => normalizeEditorVariationOption(option))
-      .filter((option) => option.label || option.value || option.imageUrl || option.swatchColor);
-
-    if (draft?.groupName.trim().toLowerCase() === "color" && options.some((option) => option.swatchColor && !/^#[0-9A-Fa-f]{6}$/.test(option.swatchColor))) {
-      setSubmitError("Use a valid six-digit HEX color for each color option.");
+    if (!variationModal || pendingVariationImages) return;
+    const pending = includeQuickOption(variationModal.draft);
+    if (pending.error) {
+      setVariationError(pending.error);
+      return;
+    }
+    const result = validateVariationDraft({
+      ...pending.draft,
+      options: pending.draft.options.map((option, index) => normalizeEditorVariationOption(option, index)),
+    });
+    if (result.error) {
+      setVariationError(result.error);
       return;
     }
 
-    if (!groupName || options.length === 0 || options.some((option) => !option.label || !option.value)) {
-      setSubmitError("Each variation needs a name and at least one option with a label and value.");
-      return;
-    }
-
-    const nextGroup = normalizeEditorVariationGroup({ ...draft, groupName, options });
+    const nextGroup = normalizeEditorVariationGroup(result.draft);
     updateVariationGroups((groups) =>
       variationModal.mode === "add"
         ? [...groups, nextGroup]
         : groups.map((group) => (group.id === nextGroup.id ? nextGroup : group)),
     );
     setVariationModal(null);
+    setVariationError("");
     setSubmitError("");
   };
 
@@ -1102,7 +1085,7 @@ function ProductEditorForm({
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    if (isSaving) return;
+    if (variationModal || variationDeleteTarget || isSaving) return;
     setSubmitError("");
 
     const invalidVariationGroup = (formData.variationGroups ?? []).find((group) => {
@@ -1881,6 +1864,9 @@ function ProductEditorForm({
                       onChange={(event) => {
                         const choice = event.target.value;
                         setVariationNameChoice(choice);
+                        setQuickOptionValue("");
+                        setQuickCustomValue("");
+                        setVariationError("");
                         if (choice !== "__custom__") {
                           handleVariationDraftGroupChange("groupName", choice);
                         }
@@ -2102,7 +2088,8 @@ function ProductEditorForm({
                 </div>
               </div>
 
-              <div className="admin-product-form__modal-actions">
+              <div className="admin-product-form__modal-actions admin-product-form__variation-modal-actions">
+                {variationError ? <p className="admin-product-form__error admin-product-form__modal-error" role="alert">{variationError}</p> : null}
                 <button
                   type="button"
                   className="admin-product-form__button admin-product-form__button--ghost"
@@ -2114,8 +2101,9 @@ function ProductEditorForm({
                   type="button"
                   className="admin-product-form__button admin-product-form__button--primary"
                   onClick={saveVariationDraft}
+                  disabled={pendingVariationImages > 0}
                 >
-                  Save variation
+                  {pendingVariationImages > 0 ? "Preparing image…" : "Save variation"}
                 </button>
               </div>
             </section>

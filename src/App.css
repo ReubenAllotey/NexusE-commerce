@@ -19026,6 +19026,17 @@ body[data-theme="dark"] .admin-product-form__modal input {
   border-top: 1px solid rgba(148, 163, 184, 0.16);
 }
 
+.admin-product-form__variation-modal-actions {
+  flex-wrap: wrap;
+}
+
+.admin-product-form__modal-error {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .admin-product-form__actions {
   display: flex;
   justify-content: flex-end;
