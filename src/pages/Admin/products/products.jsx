@@ -168,6 +168,7 @@ function AdminProductsPage({ orders = [] }) {
         </header>
 
         <CatalogMediaMigration onComplete={refresh} />
+        <CatalogMediaMigration historical />
 
         {stockError && !stockConfirmProduct ? (
           <p className="admin-products-stock-error" role="alert">

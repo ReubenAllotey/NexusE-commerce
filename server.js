@@ -10,7 +10,7 @@ import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
 import { mediaDatabase } from "./server/services/mediaDatabase.js";
-import { catalogMediaInventory, migrateCatalogMediaBatch } from "./server/services/catalogMediaMigration.js";
+import { catalogMediaInventory, migrateCatalogMediaBatch, historicalOrderMediaInventory, migrateHistoricalOrderMediaBatch } from "./server/services/catalogMediaMigration.js";
 import { MediaError, readMediaBody, optimizeProductImage, mediaAssetPath, getMediaAssetId } from "./server/services/productMedia.js";
 import { isPushQueueEnabled } from "./server/pushWorkerConfig.js";
 import { analyzeProduct } from "./server/services/aiProductService.js";
@@ -10148,7 +10148,7 @@ async function serveProductMedia(req, res, assetId) {
 }
 
 let catalogMediaMigrationBusy = false;
-async function handleCatalogMediaMigration(req, res) {
+async function handleCatalogMediaMigration(req, res, historical = false) {
   const admin = await getActiveAdminForRequest(req);
   if (!admin.ok) return sendJson(res, admin.status, { ok: false, message: "Active administrator access required." }, { "Cache-Control": "no-store" });
   if (!supabaseAdmin) return sendJson(res, 503, { ok: false, message: "Catalog migration database is unavailable." });
@@ -10159,15 +10159,15 @@ async function handleCatalogMediaMigration(req, res) {
   if (req.method === "POST") { catalogMediaMigrationBusy = true; activeMediaUploads++; }
   try {
     if (req.method === "GET") {
-      const inventory = await catalogMediaInventory(supabaseAdmin);
+      const inventory = await (historical ? historicalOrderMediaInventory : catalogMediaInventory)(supabaseAdmin);
       return sendJson(res, 200, { ok: true, inventory }, { "Cache-Control": "no-store" });
     }
     const status = await mediaDatabase.status();
     if (!status.ok) return sendJson(res, 503, { ok: false, message: "Hostinger media storage is unavailable. No image references changed." });
-    const batch = await migrateCatalogMediaBatch({ client: supabaseAdmin, database: mediaDatabase });
+    const batch = await (historical ? migrateHistoricalOrderMediaBatch : migrateCatalogMediaBatch)({ client: supabaseAdmin, database: mediaDatabase });
     return sendJson(res, 200, { ok: true, batch }, { "Cache-Control": "no-store" });
   } catch {
-    return sendJson(res, 503, { ok: false, message: "Catalog migration is unavailable. Verify the SQL migration has been installed." }, { "Cache-Control": "no-store" });
+    return sendJson(res, 503, { ok: false, message: "Image migration is unavailable. Verify the SQL migration has been installed." }, { "Cache-Control": "no-store" });
   } finally {
     if (req.method === "POST") { catalogMediaMigrationBusy = false; activeMediaUploads--; }
   }
@@ -10183,8 +10183,8 @@ export function createHttpServer() {
     return;
   }
 
-  if (pathname === "/api/admin/media/catalog-migration" && ["GET", "POST"].includes(req.method)) {
-    await handleCatalogMediaMigration(req, res);
+  if (["/api/admin/media/catalog-migration", "/api/admin/media/historical-order-migration"].includes(pathname) && ["GET", "POST"].includes(req.method)) {
+    await handleCatalogMediaMigration(req, res, pathname === "/api/admin/media/historical-order-migration");
     return;
   }
 

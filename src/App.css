@@ -40841,3 +40841,15 @@ body[data-theme="dark"] .payment-inline-support { color: #a9c8ff; }
   opacity: 0.6;
   cursor: wait;
 }
+
+
+.admin-products-media-migration__actions .admin-products-header__button--ghost {
+  background: #e8eefc;
+  color: #17377a;
+  box-shadow: none;
+}
+
+body[data-theme="dark"] .admin-products-media-migration__actions .admin-products-header__button--ghost {
+  background: #25385c;
+  color: #eef3ff;
+}
