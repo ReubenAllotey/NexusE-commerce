@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { createRequestDiagnostics } from "./src/shared/requestDiagnostics.js";
 import { createDatabaseAvailability } from "./server/services/databaseAvailability.js";
+import { createWorkerActivity } from "./server/services/workerActivity.js";
 import { readAllPages, readByIds } from "./src/shared/pagedReads.js";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
@@ -892,6 +893,7 @@ if (webPushConfigured) {
 }
 
 const databaseAvailability = createDatabaseAvailability();
+const workerActivity = createWorkerActivity();
 const supabaseRequestDiagnostics = createRequestDiagnostics({ fetchImpl: databaseAvailability.fetch });
 const supabaseAdmin =
   normalizedSupabaseUrl && supabaseServiceRoleKey
@@ -1868,13 +1870,16 @@ function startPushDeliveryWorker() {
       try {
         const cooldown = databaseAvailability.retryAfterMs();
         if (cooldown) {
+          workerActivity.record("push", "deferred");
           delay = Math.max(5000, cooldown);
         } else {
           const jobs = await runPushWorkerCycle();
+          workerActivity.record("push", jobs == null ? "failed" : "completed", jobs);
           delay = jobs === 0 ? Math.min(delay * 2, 30_000)
             : jobs == null ? Math.min(Math.max(delay * 2, 5000), 120_000) : 5000;
         }
       } catch (error) {
+        workerActivity.record("push", "failed");
         delay = Math.min(Math.max(delay * 2, 5000), 120_000);
         console.error("Push delivery worker failed:", error?.code || "retryable");
       }
@@ -10249,6 +10254,33 @@ export function createHttpServer() {
     return sendJson(res, status.ok ? 200 : 503, status, { "Cache-Control": "no-store" });
   }
 
+  if (pathname === "/api/admin/database-health" && req.method === "GET") {
+    const headers = { "Cache-Control": "no-store", "Vary": "Authorization" };
+    try {
+      // Reverify active admin on each manual request. No extra query to
+      // inspect the database, queue, or billing usage; counters are in memory.
+      const auth = await getAuthenticatedUser(req);
+      if (!auth.ok || !auth.user) return sendJson(res, 401, { ok: false, message: "Active administrator access required." }, headers);
+      const { data: profile, error: profileError } = await supabaseAdmin.from("profiles").select("role,status").eq("id", auth.user.id).maybeSingle();
+      if (profileError) return sendJson(res, 503, { ok: false, message: "Database health could not be verified." }, headers);
+      if (!isActiveAdminProfile(profile)) return sendJson(res, 403, { ok: false, message: "Active administrator access required." }, headers);
+      const database = databaseAvailability.snapshot();
+      const workers = workerActivity.snapshot();
+      return sendJson(res, 200, {
+        ok: true, capturedAt: new Date().toISOString(),
+        diagnostics: supabaseRequestDiagnostics.snapshot(),
+        database,
+        checkout: isDatabaseResetModeEnabled() || !supabaseAdmin || !paystackSecret ? "unavailable" : database.retryAfterMs > 0 ? "cooldown" : "not_blocked",
+        workers: {
+          email: { ...workers.email, enabled: isEmailQueueProcessingEnabled(), configured: Boolean(clean(process.env.EMAIL_QUEUE_WORKER_SECRET)), running: emailWorkerRunning },
+          push: { ...workers.push, enabled: isPushQueueEnabled(), configured: webPushConfigured, running: pushWorkerRunning },
+        },
+      }, headers);
+    } catch {
+      return sendJson(res, 503, { ok: false, message: "Database health could not be verified. Try again later." }, headers);
+    }
+  }
+
   if (pathname === "/api/runtime/database-reset-mode" && req.method === "GET") {
     sendJson(res, 200, { ok: true, databaseResetMode: isDatabaseResetModeEnabled() });
     return;
@@ -10505,13 +10537,18 @@ export function createHttpServer() {
 
     const cooldown = databaseAvailability.retryAfterMs();
     if (cooldown) {
+      workerActivity.record("email", "deferred");
       return sendJson(res, 503, { ok: false, code: "database_retry_later", processed: 0 },
         { "Retry-After": String(Math.ceil(cooldown / 1000)), "Cache-Control": "no-store" });
     }
     try {
       const result = await runNotificationEmailWorkerCycle();
+      if (result.code !== "worker_already_running") {
+        workerActivity.record("email", result.ok ? "completed" : result.code === "worker_disabled" ? "disabled" : "failed", result.processed);
+      }
       sendJson(res, result.ok ? 200 : 503, result);
     } catch {
+      workerActivity.record("email", "failed");
       sendJson(res, 503, { ok: false, code: "worker_interrupted", processed: 0 },
         { "Retry-After": "30", "Cache-Control": "no-store" });
     }

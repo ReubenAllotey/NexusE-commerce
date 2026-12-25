@@ -1,0 +1,41 @@
+.database-health { min-width:0; color:#172033; }
+.database-health h3 { margin:1rem 0 .55rem;font-size:1rem;font-weight:750; }
+.database-health h4 { margin:0;font-size:.95rem; }
+.database-health p { margin:.5rem 0;line-height:1.5;overflow-wrap:anywhere; }
+.database-health a { color:#1d4ed8;text-decoration:underline; }
+.database-health__header { align-items:flex-start;flex-wrap:wrap; }
+.database-health__header button { flex-shrink:0;max-width:100%; }
+.database-health__muted,.database-health small { font-size:.83rem;color:#64748b;line-height:1.5;display:block; }
+.database-health__grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.65rem;margin:.65rem 0; }
+.database-health__grid > div { min-width:0;border:1px solid #dfe5ef;border-radius:.9rem;padding:.85rem;background:#f8fafc;overflow-wrap:anywhere; }
+.database-health__grid h3 { margin:0 0 .5rem; }
+.database-health__grid dt { color:#64748b;font-size:.84rem; }
+.database-health__grid dd { margin:.35rem 0;font-size:1.35rem;font-weight:750;line-height:1.15;font-variant-numeric:tabular-nums; }
+.database-health__grid dd small { display:inline;font-size:.8rem;font-weight:500; }
+.database-health__badge { display:inline-block;width:fit-content;max-width:100%;white-space:normal;padding:.3rem .6rem;border-radius:.5rem;font-size:.8rem;font-weight:700;margin:.25rem 0; }
+.database-health__badge--good { background:#dcfce7;color:#166534; }
+.database-health__badge--warning { background:#fef3c7;color:#92400e; }
+.database-health__badge--danger { background:#fee2e2;color:#991b1b; }
+.database-health__badge--neutral { background:#e2e8f0;color:#334155; }
+.database-health__error { border:1px solid #fca5a5;background:#fef2f2;color:#991b1b;padding:.75rem;border-radius:.7rem; }
+.database-health__empty { padding:1rem;border:1px dashed #cbd5e1;border-radius:.85rem;color:#64748b; }
+.database-health__counts,.database-health__quota { border-top:1px solid #dfe5ef;margin-top:1rem;padding-top:.5rem;min-width:0; }
+.database-health__details summary { font-weight:650;cursor:pointer; }
+.database-health__rows > div { display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem;padding:.55rem .15rem;border-bottom:1px solid #dfe5ef;font-size:.84rem; }
+.database-health__form { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:.75rem;align-items:end;margin:1rem 0; }
+.database-health__form label { display:grid;gap:.35rem;font-size:.85rem;font-weight:650;min-width:0; }
+.database-health__form input { width:100%;min-width:0;box-sizing:border-box;padding:.65rem;border-radius:.65rem;border:1px solid #d1d5db;background:#fff;color:inherit;font:inherit; }
+.database-health__form button { min-width:0;max-width:100%;white-space:normal; }
+.database-health__reading { padding:.85rem;border:1px solid #dfe5ef;border-radius:.9rem; }
+.database-health__reading-head { display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.4rem; }
+.database-health__progress { background:#e2e8f0;border-radius:999px;height:.65rem;overflow:hidden;margin:.6rem 0; }
+.database-health__progress span { display:block;height:100%;background:#16a34a; }
+.database-health__progress span.warning { background:#d97706; }
+.database-health__progress span.danger { background:#dc2626; }
+body[data-theme="dark"] .database-health { color:#f1f5f9; }
+body[data-theme="dark"] .database-health__grid > div,body[data-theme="dark"] .database-health__reading,body[data-theme="dark"] .database-health__form input { background:#182235;border-color:#334155; }
+body[data-theme="dark"] .database-health__muted,body[data-theme="dark"] .database-health small,body[data-theme="dark"] .database-health dt,body[data-theme="dark"] .database-health__empty { color:#b8c0cc; }
+body[data-theme="dark"] .database-health a { color:#93c5fd; }
+body[data-theme="dark"] .database-health__counts,body[data-theme="dark"] .database-health__quota,body[data-theme="dark"] .database-health__rows > div { border-color:#334155; }
+body[data-theme="dark"] .database-health__progress { background:#334155; }
+@media(max-width:480px) { .database-health__header button { width:100%; } .database-health__form { grid-template-columns:1fr; } }

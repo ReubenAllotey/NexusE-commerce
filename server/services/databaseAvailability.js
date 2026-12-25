@@ -2,6 +2,8 @@
 export function createDatabaseAvailability({ fetchImpl = globalThis.fetch, now = Date.now } = {}) {
   let until = 0;
   let failures = 0;
+  let lastRest = null;
+  let lastSuccessAt = null;
   const retryAfterMs = () => Math.max(0, until - now());
 
   async function observedFetch(input, init) {
@@ -9,8 +11,17 @@ export function createDatabaseAvailability({ fetchImpl = globalThis.fetch, now =
     let isDatabase = false;
     try { isDatabase = new URL(url).pathname.startsWith("/rest/v1/"); } catch { /* unknown */ }
     // Observe actual REST responses; auth rate limits may be user-specific.
-    const response = await fetchImpl(input, init);
+    let response;
+    try {
+      response = await fetchImpl(input, init);
+    } catch (error) {
+      if (isDatabase) lastRest = { at: new Date(now()).toISOString(), outcome: "transport_error", status: null };
+      throw error;
+    }
     if (isDatabase) {
+      const at = new Date(now()).toISOString();
+      lastRest = { at, outcome: response.ok ? "success" : "http_error", status: response.status };
+      if (response.ok) lastSuccessAt = at;
       if ([402, 429, 502, 503, 504].includes(response.status)) {
         // Do not extend an active window on every in-flight response.
         if (!retryAfterMs()) {
@@ -25,5 +36,12 @@ export function createDatabaseAvailability({ fetchImpl = globalThis.fetch, now =
     return response;
   }
 
-  return { fetch: observedFetch, retryAfterMs };
+  return {
+    fetch: observedFetch, retryAfterMs,
+    snapshot: () => ({
+      retryAfterMs: retryAfterMs(),
+      lastRest: lastRest ? { ...lastRest } : null,
+      lastSuccessAt,
+    }),
+  };
 }
