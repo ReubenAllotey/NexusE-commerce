@@ -17,6 +17,8 @@ import {
 import AiProductAssistant from "./AiProductAssistant";
 import { addPendingVariationOption, validateVariationDraft } from "./variationDraftSave.js";
 import { prepareProductMedia, createProductImageUploader } from "./productMediaUpload.js";
+import { buildContentRequest, isContentDraft, applyContentDraft } from "./productContentDraft.js";
+import "./productContentAi.css";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -50,13 +52,6 @@ function resolveCategoryLabel(categoryId, categoryRecords = []) {
   }
 
   return labels.filter(Boolean).join(" / ");
-}
-
-function splitLines(value) {
-  return String(value ?? "")
-    .split(/\r?\n/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 function createEditorId(prefix = "variation") {
@@ -335,50 +330,6 @@ function createBlankVariationGroup(index = 0) {
   };
 }
 
-function summarizeVariationGroups(groups = [], currency = "GHS") {
-  return (Array.isArray(groups) ? groups : [])
-    .map((group) => {
-      const groupName = String(group?.groupName ?? "").trim();
-      const optionSummary = (Array.isArray(group?.options) ? group.options : [])
-        .map((option) => {
-          const label = String(option?.label ?? "").trim();
-          if (!label) {
-            return "";
-          }
-
-          const parts = [label];
-          const variationPrice = Number(option?.priceDelta ?? 0);
-          if (Number.isFinite(variationPrice) && variationPrice > 0) {
-            parts.push(`Variation Price ${currency}${variationPrice.toFixed(2)}`);
-          }
-
-          const variationCompareAtPrice = option?.compareAtDelta;
-          if (variationCompareAtPrice != null && variationCompareAtPrice !== "") {
-            const numeric = Number(variationCompareAtPrice);
-            if (Number.isFinite(numeric) && numeric > 0) {
-              parts.push(`Variation Compare-at Price ${currency}${numeric.toFixed(2)}`);
-            }
-          }
-
-          if (String(option?.swatchColor ?? "").trim()) {
-            parts.push(`swatch ${String(option.swatchColor).trim()}`);
-          }
-
-          if (String(option?.imageUrl ?? "").trim()) {
-            parts.push("image");
-          }
-
-          return parts.join(" ");
-        })
-        .filter(Boolean)
-        .join(", ");
-
-      return groupName ? `${groupName}: ${optionSummary}` : optionSummary;
-    })
-    .filter(Boolean)
-    .join(" | ");
-}
-
 function buildImageEntries(value) {
   const gallery = Array.isArray(value?.gallery) ? value.gallery : [];
   const mainImage = value?.image ?? gallery[0]?.src ?? "";
@@ -503,6 +454,9 @@ function ProductEditorForm({
   const [generateError, setGenerateError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [aiProductFacts, setAiProductFacts] = useState("");
+  const [contentDraft, setContentDraft] = useState(null);
+  const [contentApplied, setContentApplied] = useState(false);
   const [variationModal, setVariationModal] = useState(null);
   const [variationError, setVariationError] = useState("");
   const [pendingVariationImages, setPendingVariationImages] = useState(0);
@@ -528,6 +482,9 @@ function ProductEditorForm({
 
   useEffect(() => {
     setFormData(buildImageEntries(initialProduct));
+    setAiProductFacts("");
+    setContentDraft(null);
+    setContentApplied(false);
     setActivePricingRate(Number(initialProduct?.activeExchangeRate ?? initialProduct?.active_exchange_rate ?? 0));
   }, [initialProduct]);
 
@@ -573,10 +530,6 @@ function ProductEditorForm({
     };
   }, [variationModal, variationDeleteTarget]);
 
-  const variationSummary = useMemo(
-    () => summarizeVariationGroups(formData.variationGroups, formData.pricingCurrency),
-    [formData.variationGroups, formData.pricingCurrency],
-  );
   const categoryOptions = useMemo(
     () =>
       categoryRecords
@@ -604,11 +557,14 @@ function ProductEditorForm({
       id: record.id,
       name: resolveCategoryLabel(record.id, categoryRecords) || record.name,
     }));
-  const generateButtonLabel = isGenerating
-    ? "Generating..."
-    : formData.description || formData.overview
-      ? "Regenerate with AI"
-      : "Generate with AI";
+  const contentCategory = resolveCategoryLabel(formData.categoryId, categoryRecords) || String(formData.category ?? "").trim();
+  const contentRequest = buildContentRequest(formData, contentCategory, aiProductFacts);
+  // Include the full edited text in the snapshot, so a long-field edit cannot be overwritten.
+  const contentSnapshot = JSON.stringify([initialProduct?.id ?? null, contentRequest,
+    formData.description, formData.overview, formData.featuresText, formData.perksText]);
+  const draftIsStale = contentDraft && contentDraft.snapshot !== contentSnapshot;
+  const generateButtonLabel = isGenerating ? "Generating…" : contentDraft || formData.description || formData.overview || formData.featuresText || formData.perksText
+    ? "Regenerate with AI" : "Generate with AI";
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -1156,90 +1112,45 @@ function ProductEditorForm({
   };
 
   const handleGenerateContent = async () => {
-    if (isGenerating) {
-      return;
-    }
-
-    const productName = String(formData.name ?? "").trim();
-    const categoryLabel =
-      resolveCategoryLabel(formData.categoryId, categoryRecords) || String(formData.category ?? "").trim();
-    const featureLines = splitLines(formData.featuresText);
-    const overviewLines = splitLines(formData.overview);
-    const descriptionLines = splitLines(formData.description);
-    const variationText = variationSummary;
-    const supportFields = [
-      categoryLabel,
-      String(formData.subcategoryLabel ?? "").trim(),
-      String(formData.price ?? "").trim(),
-      variationText,
-      featureLines.join(", "),
-      String(formData.shippingMethod ?? "").trim(),
-    ].filter(Boolean);
-
-    if (!productName) {
+    if (isGenerating || isSaving) return;
+    if (!contentRequest.productName) {
       setGenerateError("Add a product name before generating content.");
       return;
     }
-
-    if (supportFields.length === 0) {
-      setGenerateError("Add category, features, variations, or price details before generating content.");
+    if (!Object.entries(contentRequest).some(([key, value]) => key !== "productName" && value.length > 0)) {
+      setGenerateError("Add a category, variation or confirmed product facts before generating content.");
       return;
     }
-
     setGenerateError("");
+    setContentApplied(false);
     setIsGenerating(true);
-
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token ?? "";
-
-      if (sessionError) {
-        throw new Error(sessionError.message || "Unable to restore your session.");
-      }
-
-      if (!accessToken) {
-        throw new Error("Please sign in again to generate product content.");
-      }
-
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionError || !accessToken) throw new Error("Please sign in again to generate product content.");
       const response = await fetch("/api/admin/products/generate-content", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          productName,
-          category: categoryLabel,
-          subcategoryLabel: String(formData.subcategoryLabel ?? "").trim(),
-          price: String(formData.price ?? "").trim(),
-          shippingMethod: String(formData.shippingMethod ?? "").trim(),
-          variations: variationText,
-          features: featureLines,
-          description: descriptionLines.join("\n"),
-          overview: overviewLines.join("\n"),
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(contentRequest),
+        signal: AbortSignal.timeout(40_000),
       });
-
       const payload = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw new Error(payload?.message || "Unable to generate product content. Please try again.");
-      }
-
-      if (typeof payload?.description !== "string" || typeof payload?.overview !== "string") {
-        throw new Error("Unable to generate product content. Please try again.");
-      }
-
-      setFormData((current) => ({
-        ...current,
-        description: payload.description,
-        overview: payload.overview,
-      }));
+      if (!response.ok) throw new Error(payload?.message || "Unable to generate product content. Please try again.");
+      if (!isContentDraft(payload)) throw new Error("Gemini returned an incomplete draft. Please try again.");
+      setContentDraft({ value: payload, snapshot: contentSnapshot });
     } catch (error) {
-      setGenerateError(error?.message || "Unable to generate product content. Please try again.");
+      setGenerateError(error?.name === "TimeoutError" ? "The AI request timed out. Try again." : error?.message || "Unable to generate product content. Please try again.");
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleApplyContentDraft = () => {
+    if (!contentDraft || draftIsStale || isGenerating || isSaving) return;
+    setFormData((current) => applyContentDraft(current, contentDraft.value));
+    setContentDraft(null);
+    setContentApplied(true);
+    setGenerateError("");
   };
 
   return (
@@ -2138,29 +2049,55 @@ function ProductEditorForm({
             </div>
           </div>
 
-        <Field fullWidth>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
-            <span>Description</span>
-            <button
-              type="button"
-              className="admin-product-form__button admin-product-form__button--ghost"
-              onClick={handleGenerateContent}
-              disabled={isGenerating}
-              style={{ padding: "0.55rem 0.95rem", minWidth: "auto" }}
-            >
+        <div className="product-content-ai">
+          <div className="product-content-ai__header">
+            <div>
+              <h4>Google Gemini content</h4>
+              <p>Generate a description, overview, features and perks together from your product details.</p>
+            </div>
+            <button type="button" className="admin-product-form__button admin-product-form__button--primary"
+              onClick={handleGenerateContent} disabled={isGenerating || isSaving}>
               {generateButtonLabel}
             </button>
           </div>
-          <textarea
-            name="description"
-            value={formData.description}
-            onChange={handleChange}
-            rows="4"
-            placeholder="Short product description"
-          />
-          <small className="admin-product-form__hint">
-            Generate a description and overview from the product details above, then review or edit them before saving.
-          </small>
+          <Field fullWidth>
+            <span>Confirmed product facts (optional)</span>
+            <textarea value={aiProductFacts} onChange={(event) => setAiProductFacts(event.target.value)}
+              maxLength={2400} rows="3" placeholder="e.g. Material: stainless steel; capacity: 2 litres; supplier specifications…" />
+            <small className="admin-product-form__hint">Only include verified, public-facing product facts. These notes are sent to Google Gemini and not saved as product information. Never include personal, sensitive or confidential information; Google may use free-tier submissions to improve its services.</small>
+          </Field>
+          {isGenerating && <p role="status" className="product-content-ai__status">Preparing your four content sections. You can continue editing.</p>}
+          {generateError && <p role="alert" className="admin-product-form__error">{generateError}</p>}
+          {contentApplied && <p role="status" className="product-content-ai__status">Draft applied. Review the fields below, then save the product.</p>}
+          {contentDraft && (
+            <div className="product-content-ai__draft" aria-label="Generated product content">
+              <h4>Review AI draft</h4>
+              <p>Check the details for accuracy. Applying replaces the description and overview and any non-empty suggested lists.</p>
+              {draftIsStale && <p role="alert" className="admin-product-form__error">Product details changed. Regenerate to use the latest information.</p>}
+              <div className="product-content-ai__sections">
+                <section><h5>Description</h5><p>{contentDraft.value.description}</p></section>
+                <section><h5>Overview</h5><p>{contentDraft.value.overview}</p></section>
+                {["features", "perks"].map((key) => (
+                  <section key={key}><h5>{key === "features" ? "Features" : "Perks"}</h5>
+                    {contentDraft.value[key].length ? <ul>{contentDraft.value[key].map((item, index) => <li key={index}>{item}</li>)}</ul>
+                      : <p>No supported suggestions. Existing entries will be kept.</p>}
+                  </section>
+                ))}
+              </div>
+              <div className="product-content-ai__actions">
+                <button type="button" className="admin-product-form__button admin-product-form__button--ghost"
+                  onClick={() => setContentDraft(null)} disabled={isGenerating}>Discard draft</button>
+                <button type="button" className="admin-product-form__button admin-product-form__button--primary"
+                  onClick={handleApplyContentDraft} disabled={draftIsStale || isGenerating || isSaving}>Apply draft</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Field fullWidth>
+          <span>Description</span>
+          <textarea name="description" value={formData.description} onChange={handleChange} rows="4"
+            placeholder="Short product description" />
         </Field>
 
         <Field fullWidth>
@@ -2202,7 +2139,6 @@ function ProductEditorForm({
         Leave shipping fee blank to mark it as pending. Product images are optimized and stored separately when you save.
       </p>
 
-      {generateError ? <p className="admin-product-form__error">{generateError}</p> : null}
       {requiresShippingAdjustment ? (
         <div className="admin-product-form__error" role="alert">
           <p>This product has existing shipping obligations. Use the shipping fee adjustment to preview affected orders, balances and credits before confirming.</p>
