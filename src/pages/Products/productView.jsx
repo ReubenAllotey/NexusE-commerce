@@ -173,7 +173,7 @@ function ProductView({
   const [isInquiryAuthOpen, setIsInquiryAuthOpen] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-  const [openInfoSections, setOpenInfoSections] = useState({});
+  const [openInfoSections, setOpenInfoSections] = useState({ overview: true });
 
   const baseGalleryImages = useMemo(() => {
     const images = [];
@@ -230,6 +230,7 @@ function ProductView({
   );
   const categoryTrail = Array.isArray(product?.categoryTrail) ? product.categoryTrail : [];
   const features = Array.isArray(product?.features) ? product.features : [];
+  const perks = Array.isArray(product?.perks) ? product.perks.filter((perk) => perk?.title || perk?.copy) : [];
   const specifications = Array.isArray(product?.specifications)
     ? product.specifications
     : product?.specifications && typeof product.specifications === "object"
@@ -243,7 +244,7 @@ function ProductView({
     setVariationError("");
     setQuantity(1);
     setIsDescriptionExpanded(false);
-    setOpenInfoSections({});
+    setOpenInfoSections({ overview: true });
   }, [productSlug]);
 
   useEffect(() => {
@@ -345,8 +346,6 @@ function ProductView({
     return isVariationOptionAvailable(variationCombinations, group, option, selectedOptions, variationGroups);
   };
   const descriptionIsLong = (product?.description?.trim().length ?? 0) > 120;
-  const overviewIsLong = (product?.overview?.trim().length ?? 0) > 120;
-  const featuresIsLong = features.length > 1 || features.join(" ").length > 120;
   const specificationsIsLong = specifications.length > 3 || specifications
     .map((specification) => `${specification.label ?? specification.name ?? ""} ${specification.value ?? specification.text ?? ""}`)
     .join(" ")
@@ -885,13 +884,22 @@ function ProductView({
         <section className="product-view__details-panel">
           <div className="product-view__details">
             {[
-              { key: "overview", label: "Overview", icon: "i", isLong: overviewIsLong, content: product.overview ? <p>{product.overview}</p> : null },
+              { key: "overview", label: "Overview", icon: "i", isLong: true, content: product.overview?.trim() ? <p>{product.overview}</p> : null },
               {
                 key: "features",
                 label: "Features",
                 icon: "✓",
-                isLong: featuresIsLong,
+                isLong: true,
                 content: features.length > 0 ? <ul>{features.map((feature) => <li key={feature}>{feature}</li>)}</ul> : null,
+              },
+              {
+                key: "perks",
+                label: "Perks",
+                icon: "✓",
+                isLong: true,
+                content: perks.length > 0 ? (
+                  <ul>{perks.map((perk, index) => <li key={index}>{perk.title}{perk.copy ? `${perk.title ? ": " : ""}${perk.copy}` : ""}</li>)}</ul>
+                ) : null,
               },
               {
                 key: "specifications",
