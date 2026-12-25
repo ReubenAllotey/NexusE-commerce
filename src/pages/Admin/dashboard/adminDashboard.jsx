@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "../../../lib/supabaseClient";
-import DatabaseHealthPanel from "./DatabaseHealthPanel.jsx";
 import { loadAdminSession } from "../Auth/adminAuthStorage";
 import {
   formatDateTime,
@@ -338,8 +337,6 @@ function AdminDashboard({
               )}
             </section>
           </div>
-
-          <DatabaseHealthPanel key={session.id} />
 
           <section className="admin-dashboard-panel admin-dashboard-quick-actions" aria-labelledby="quick-actions-title">
             <div className="admin-dashboard-panel__header">

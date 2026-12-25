@@ -82,6 +82,7 @@ import { loadCurrentBatch } from "./shared/batchStorage";
 import { disablePushNotifications } from "./shared/pushSubscription";
 
 const AdminDashboard = lazy(() => import("./pages/Admin/dashboard/adminDashboard"));
+const DatabaseHealthPage = lazy(() => import("./pages/Admin/dashboard/DatabaseHealthPage"));
 const ManualDocuments = lazy(() => import("./pages/Admin/ManualDocuments"));
 const Coupons = lazy(() => import("./pages/Admin/Coupons"));
 const AdminOrdersPage = lazy(() => import("./pages/Admin/AdminOrdersPage"));
@@ -569,6 +570,10 @@ function AppShell({
                 onLogout={onAdminLogout}
               />,
             )}
+          />
+          <Route
+            path="/admin/database-health"
+            element={adminGuard(<DatabaseHealthPage key={authUser?.id} />)}
           />
           <Route
             path="/admin/orders"

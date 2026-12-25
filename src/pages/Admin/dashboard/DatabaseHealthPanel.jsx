@@ -96,8 +96,8 @@ export default function DatabaseHealthPanel() {
   const checkoutLabel = snapshot?.checkout === "cooldown" ? "Temporarily blocked" : snapshot?.checkout === "unavailable" ? "Unavailable" : "Not blocked";
   return <section className="admin-dashboard-panel database-health" aria-labelledby="database-health-title">
     <header className="admin-dashboard-panel__header database-health__header">
-      <div><h2 id="database-health-title">Database Health</h2><p>Monitor request activity, checkout protection and notification workers.</p></div>
-      <button type="button" className="admin-button admin-button--primary" onClick={refresh} disabled={loading}>{loading ? "Refreshing…" : "Refresh diagnostics"}</button>
+      <div><h2 id="database-health-title">Diagnostics</h2></div>
+      <button type="button" className="database-health__button database-health__button--primary" onClick={refresh} disabled={loading}>{loading ? "Refreshing…" : "Refresh diagnostics"}</button>
     </header>
     <p className="database-health__muted">Manual refresh only. No background monitoring requests. Server refresh verifies administrator access.</p>
     {error && <p role="alert" className="database-health__error">{error}{snapshot ? " Showing the previous snapshot, not current status." : ""}</p>}
@@ -120,7 +120,7 @@ export default function DatabaseHealthPanel() {
         <label>Used (GB)<input type="number" min="0" step="any" value={usedGb} onChange={e => setUsedGb(e.target.value)} required placeholder="e.g. 4.6"/></label>
         <label>Allowance (GB)<input type="number" min="0.01" step="any" value={limitGb} onChange={e => setLimitGb(e.target.value)} required/></label>
         <label>Reset date<input type="date" value={resetDate} onChange={e => setResetDate(e.target.value)} required/></label>
-        <button type="submit" className="admin-button admin-button--secondary">Record reading</button>
+        <button type="submit" className="database-health__button database-health__button--secondary">Record reading</button>
       </form>
       {readingError && <p role="alert" className="database-health__error">{readingError}</p>}
       {quota && <div className="database-health__reading" aria-live="polite">

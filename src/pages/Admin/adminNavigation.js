@@ -16,4 +16,5 @@ export const adminNavItems = [
   { to: "/admin/categories", label: "Categories" },
   { to: "/admin/shipment", label: "Shipment" },
   { to: "/admin/monthly-report", label: "Monthly Report" },
+  { to: "/admin/database-health", label: "Database Health" },
 ];

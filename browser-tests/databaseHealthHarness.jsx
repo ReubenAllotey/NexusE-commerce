@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import DatabaseHealthPanel from "../src/pages/Admin/dashboard/DatabaseHealthPanel.jsx";
+import DatabaseHealthPage from "../src/pages/Admin/dashboard/DatabaseHealthPage.jsx";
 import { supabase } from "./adminResponsiveMock.js";
 import "../src/App.css";
 
@@ -27,8 +27,9 @@ async function run(){
     const now=new Date().toISOString();
     return Response.json({ok:true,capturedAt:now,checkout:"cooldown",database:{retryAfterMs:30000,lastRest:{at:now,outcome:"success",status:200},lastSuccessAt:now},workers:{email:{enabled:true,configured:true,running:false,lastCycleAt:now,lastOutcome:"deferred",lastProcessed:0},push:{enabled:false,configured:false,running:false,lastCycleAt:null,lastOutcome:"not_observed",lastProcessed:null}},diagnostics:{startedAt:now,requests:10,buckets:{"database:GET":{requests:10,failures:1,knownResponseBytes:1024,responsesWithLength:8}}}});
   };
-  createRoot(document.getElementById("root")).render(<main className="admin-dashboard-main"><DatabaseHealthPanel/></main>);
+  createRoot(document.getElementById("root")).render(<DatabaseHealthPage/>);
   await waitFor(()=>button("Refresh diagnostics"));
+  record("standalone page heading",document.querySelector("h1")?.textContent==="Database Health");
   record("no automatic requests",calls===0);
   button("Refresh diagnostics").click();
   await waitFor(()=>document.body.textContent.includes("Temporarily blocked"));

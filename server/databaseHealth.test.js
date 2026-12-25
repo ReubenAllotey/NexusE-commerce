@@ -111,3 +111,26 @@ test("health route reverifies active admin, avoids data scans, and never exposes
   role="customer";
   assert.equal((await request(path,"token")).status,403,"no cached admin permission");
 });
+
+test("database health is a protected lazy admin route, separate from dashboard order loading", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { adminNavItems } = await import("../src/pages/Admin/adminNavigation.js");
+  const read = path => readFile(new URL(path, import.meta.url), "utf8");
+  const [app, dashboard, page, layout] = await Promise.all([
+    read("../src/App.jsx"),
+    read("../src/pages/Admin/dashboard/adminDashboard.jsx"),
+    read("../src/pages/Admin/dashboard/DatabaseHealthPage.jsx"),
+    read("../src/pages/Admin/AdminLayout.jsx"),
+  ]);
+  assert.deepEqual(adminNavItems.filter(item => item.to === "/admin/database-health"), [
+    { to: "/admin/database-health", label: "Database Health" },
+  ]);
+  assert.match(app, /const DatabaseHealthPage = lazy\(\(\) => import\("\.\/pages\/Admin\/dashboard\/DatabaseHealthPage"\)\)/);
+  assert.match(app, /path="\/admin\/database-health"\s+element=\{adminGuard\(<DatabaseHealthPage key=\{authUser\?\.id\} \/>\)\}/);
+  assert.doesNotMatch(app.match(/function routeNeedsOrders\(pathname\) \{[\s\S]*?\n\}/)[0], /database-health/);
+  assert.doesNotMatch(dashboard, /DatabaseHealthPanel|DatabaseHealthPage|database-health/);
+  assert.match(page, /<h1>Database Health<\/h1>/);
+  assert.match(page, /<DatabaseHealthPanel\s*\/>/);
+  assert.match(layout, /<AdminNavigation\s+pathname=\{location\.pathname\}\s*\/>/);
+  assert.match(layout, /<AdminNavigation\s+pathname=\{location\.pathname\}\s+mobile/);
+});

@@ -1,6 +1,8 @@
 # Phase 4D — Database Health
 
-The admin dashboard now contains a Database Health section. No SQL migration,
+Database Health has its own protected admin page at `/admin/database-health`
+(accessible from the admin sidebar and mobile menu). It is no longer part of
+the main dashboard and does not require loading orders. No SQL migration,
 database writes, additional service credentials, or background health calls
 are required.
 
@@ -30,7 +32,9 @@ are required.
   use the request-size counters in place of official billed egress.
 
 ## Deployment verification
-1. Sign in as an active admin; open Admin Dashboard and locate Database Health.
+1. Sign in as an active admin; confirm the Dashboard no longer shows the
+   diagnostics panel. Open Database Health from the admin navigation. Verify
+   an inactive admin or customer cannot access it.
 2. Confirm no diagnostics request is made until pressing Refresh diagnostics.
 3. Refresh; compare the timestamp and worker statuses with expected activity.
 4. Copy the current egress and reset date into the manual reading fields.
